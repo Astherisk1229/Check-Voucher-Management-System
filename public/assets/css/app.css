@@ -1,7 +1,8 @@
 :root {
     --ink: #1f2430;
     --muted: #6b7280;
-    --line: #d7dbe0;
+    --line: #d7dbe0;          /* decorative: cards, table rules */
+    --line-strong: #8b949e;   /* interactive: control borders, 3:1 */
     --bg: #f4f6f8;
     --accent: #0d6efd;
     --danger: #b42318;
@@ -12,37 +13,129 @@
 
 body {
     margin: 0;
+    min-height: 100vh;
+    /* 1280 - 1040 = 240. main was already capped at 1040px, so at the
+       launcher's window size the sidebar occupies only what was dead
+       centring margin: usable content width is unchanged at 1000px. */
+    display: grid;
+    grid-template-columns: 240px 1fr;
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     font-size: 15px;
     color: var(--ink);
     background: var(--bg);
 }
 
-header.topbar {
+/* Absolute, not a grid item - otherwise it takes a column of its own. */
+.skip {
+    position: absolute;
+    left: -9999px;
+    top: 8px;
+    z-index: 10;
+    padding: 8px 14px;
     background: #fff;
-    border-bottom: 1px solid var(--line);
-    padding: 0 20px;
+    border: 2px solid var(--accent);
+    border-radius: 6px;
+    text-decoration: none;
+    color: var(--ink);
+}
+.skip:focus { left: 8px; }
+
+.sidebar {
+    background: #fff;
+    border-right: 1px solid var(--line);
+    padding: 18px 12px;
     display: flex;
-    align-items: center;
-    gap: 24px;
-    height: 56px;
+    flex-direction: column;
+    gap: 20px;
 }
 
-.brand { font-weight: 700; letter-spacing: .3px; }
+.brand { font-weight: 700; letter-spacing: .3px; padding: 0 10px; }
 .brand small { display: block; font-weight: 400; font-size: 11px; color: var(--muted); }
 
-nav.topnav { display: flex; gap: 4px; margin-left: auto; }
-nav.topnav a {
-    padding: 8px 14px;
+.sidebar nav { display: flex; flex-direction: column; gap: 2px; }
+.sidebar hr  { border: 0; border-top: 1px solid var(--line); margin: 10px 4px; }
+
+.sidebar nav a {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 10px;
     border-radius: 6px;
+    border-left: 3px solid transparent;   /* reserved, so nothing shifts */
     text-decoration: none;
     color: var(--ink);
     font-size: 14px;
 }
-nav.topnav a:hover { background: #eef1f4; }
-nav.topnav a.active { background: var(--accent); color: #fff; }
+.sidebar nav a svg { color: var(--muted); flex: none; }
+/* The tint alone is a 1.13:1 change - too subtle on its own - so the
+   icon darkens with it. */
+.sidebar nav a:hover { background: #eef1f4; }
+.sidebar nav a:hover svg { color: var(--ink); }
 
-main { max-width: 1040px; margin: 24px auto; padding: 0 20px; }
+/* Current page. Weight alone still distinguishes it without colour. */
+.sidebar nav a.active {
+    background: #e7f0ff;
+    color: #0a58ca;              /* 5.61:1 on #e7f0ff - AA */
+    font-weight: 700;
+    border-left-color: var(--accent);
+}
+.sidebar nav a.active svg { color: #0a58ca; }
+
+/* The one primary action. Deliberately unlike the active state, so
+   "current page" and "start a voucher" never look the same. */
+.sidebar nav a.primary {
+    background: var(--accent);
+    color: #fff;
+    font-weight: 600;
+    justify-content: center;
+    border-left-color: transparent;
+}
+.sidebar nav a.primary svg { color: #fff; }
+.sidebar nav a.primary:hover { filter: brightness(.92); }
+
+/* On the new-voucher page the primary must read "you are here", not
+   "click me": clicking it reloads the form and discards the entry. */
+.sidebar nav a.primary.active {
+    background: #0a58ca;
+    box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .55);
+}
+
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* width:100% matters here. As a grid item, width:auto with auto side
+   margins is shrink-to-fit, not stretch, so main collapsed to its
+   content (~790px) instead of filling the track up to max-width. */
+main {
+    width: 100%;
+    max-width: 1000px;
+    margin: 24px auto;
+    padding: 0 20px;
+    min-width: 0;
+}
+
+/* Below ~900px the sidebar stops being free and starts eating content,
+   so it becomes a horizontal strip. No hamburger: that would add a JS
+   toggle and a piece of state to the app that least needs one. */
+@media (max-width: 900px) {
+    body { grid-template-columns: 1fr; }
+    .sidebar {
+        flex-direction: row;
+        align-items: center;
+        gap: 12px;
+        border-right: 0;
+        border-bottom: 1px solid var(--line);
+        overflow-x: auto;
+        padding: 10px 12px;
+    }
+    .sidebar nav { flex-direction: row; }
+    .sidebar hr  { display: none; }
+    .sidebar nav a {
+        border-left: 0;
+        border-bottom: 3px solid transparent;
+        white-space: nowrap;
+    }
+    .sidebar nav a.active { border-left: 0; border-bottom-color: var(--accent); }
+}
 
 h1 { font-size: 21px; margin: 0 0 4px; }
 .subtitle { color: var(--muted); font-size: 13px; margin: 0 0 20px; }
@@ -55,20 +148,26 @@ h1 { font-size: 21px; margin: 0 0 4px; }
     margin-bottom: 20px;
 }
 
-label { display: block; font-size: 12px; font-weight: 600; color: var(--muted);
-        text-transform: uppercase; letter-spacing: .3px; margin-bottom: 5px; }
+/* Was uppercase 12px --muted. This is the text she reads all day:
+   uppercase removes word-shape cues and grey was the weakest on the
+   page. Sentence case in --ink costs nothing. */
+label { display: block; font-size: 13px; font-weight: 600; color: var(--ink);
+        text-transform: none; letter-spacing: 0; margin-bottom: 5px; }
 
 input[type=text], input[type=date], input[type=number], select, textarea {
     width: 100%;
     padding: 9px 11px;
-    border: 1px solid var(--line);
+    border: 1px solid var(--line-strong);
     border-radius: 6px;
     font: inherit;
     font-size: 14px;
     background: #fff;
 }
-input:focus, select:focus, textarea:focus {
-    outline: 2px solid rgba(13, 110, 253, .25);
+/* Was a 25%-alpha outline: about 1.3:1, effectively invisible.
+   Non-text contrast needs 3:1. */
+input:focus-visible, select:focus-visible, textarea:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
     border-color: var(--accent);
 }
 
