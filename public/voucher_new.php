@@ -142,7 +142,7 @@ layout_head('New Voucher', 'voucher_new.php');
 </p>
 
 <?php if ($error !== null): ?>
-    <div class="alert error"><?= e($error) ?></div>
+    <div class="alert error" role="alert"><?= e($error) ?></div>
 <?php endif; ?>
 
 <?php
@@ -194,9 +194,9 @@ foreach ($suggest as $column => $values):
                 <tr>
                     <!-- Matches the printed voucher's column exactly; she is
                          transcribing from the paper form. -->
-                    <th style="width:44%">For payment of the following</th>
-                    <th style="width:32%">Account</th>
-                    <th class="num" style="width:18%">Amount</th>
+                    <th scope="col" style="width:44%">For payment of the following</th>
+                    <th scope="col" style="width:32%">Account</th>
+                    <th scope="col" class="num" style="width:18%">Amount</th>
                     <th style="width:38px"><span class="sr-only">Remove</span></th>
                 </tr>
             </thead>
@@ -213,9 +213,10 @@ foreach ($suggest as $column => $values):
                 ?>
                 <tr>
                     <td><input type="text" name="line_particulars[]"
+                               aria-label="Line <?= $i + 1 ?> description"
                                value="<?= e($postParts[$i] ?? '') ?>"></td>
                     <td>
-                        <select name="line_account[]">
+                        <select name="line_account[]" aria-label="Line <?= $i + 1 ?> account">
                             <option value="">-- select --</option>
                             <?php foreach ($accounts as $a): ?>
                                 <option value="<?= (int) $a['id'] ?>"
@@ -226,7 +227,8 @@ foreach ($suggest as $column => $values):
                         </select>
                     </td>
                     <td><input type="text" inputmode="decimal" class="num lineAmt"
-                               name="line_amount[]" value="<?= e($postAmts[$i] ?? '') ?>"></td>
+                               name="line_amount[]" aria-label="Line <?= $i + 1 ?> amount"
+                               value="<?= e($postAmts[$i] ?? '') ?>"></td>
                     <td><button type="button" class="rowDel"
                                 aria-label="Remove line <?= $i + 1 ?>">&times;</button></td>
                 </tr>
@@ -251,9 +253,9 @@ foreach ($suggest as $column => $values):
         <table class="data" id="checksTable">
             <thead>
                 <tr>
-                    <th style="width:34%">Check date</th>
-                    <th style="width:34%">Check number</th>
-                    <th class="num" style="width:30%">Amount</th>
+                    <th scope="col" style="width:34%">Check date</th>
+                    <th scope="col" style="width:34%">Check number</th>
+                    <th scope="col" class="num" style="width:30%">Amount</th>
                     <th style="width:38px"><span class="sr-only">Remove</span></th>
                 </tr>
             </thead>
@@ -267,11 +269,14 @@ foreach ($suggest as $column => $values):
                 ?>
                 <tr>
                     <td><input type="date" name="check_date[]"
+                               aria-label="Check <?= $i + 1 ?> date"
                                value="<?= e($postCDates[$i] ?? '') ?>"></td>
                     <td><input type="text" name="check_no[]"
+                               aria-label="Check <?= $i + 1 ?> number"
                                value="<?= e($postCNos[$i] ?? '') ?>"></td>
                     <td><input type="text" inputmode="decimal" class="num checkAmt"
-                               name="check_amount[]" value="<?= e($postCAmts[$i] ?? '') ?>"></td>
+                               name="check_amount[]" aria-label="Check <?= $i + 1 ?> amount"
+                               value="<?= e($postCAmts[$i] ?? '') ?>"></td>
                     <td><button type="button" class="rowDel"
                                 aria-label="Remove check <?= $i + 1 ?>">&times;</button></td>
                 </tr>
@@ -289,7 +294,7 @@ foreach ($suggest as $column => $values):
             + Add check
         </button>
         <span class="cap-note" id="checkCap"></span>
-        <div class="balance-note" id="balanceNote"></div>
+        <div class="balance-note" id="balanceNote" aria-live="polite" aria-atomic="true"></div>
     </div>
 
     <div class="card">

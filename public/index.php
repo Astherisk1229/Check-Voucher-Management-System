@@ -10,12 +10,13 @@ use DkCvms\VoucherRepository;
 $repo = new VoucherRepository();
 
 $stats = [
-    'total'      => Database::one('SELECT COUNT(*) AS c FROM vouchers')['c'] ?? 0,
+    'total'      => Database::one('SELECT COUNT(*) AS c FROM vouchers WHERE is_void = 0')['c'] ?? 0,
     // SQLite has no YEAR()/MONTH()/CURDATE(); strftime is the equivalent.
     'this_month' => Database::one(
         "SELECT COUNT(*) AS c, COALESCE(SUM(total_amount),0) AS total
            FROM vouchers
-          WHERE strftime('%Y-%m', voucher_date) = strftime('%Y-%m', 'now', 'localtime')"
+          WHERE strftime('%Y-%m', voucher_date) = strftime('%Y-%m', 'now', 'localtime')
+            AND is_void = 0"
     ),
     'accounts'   => Database::one('SELECT COUNT(*) AS c FROM accounts WHERE is_active = 1')['c'] ?? 0,
 ];

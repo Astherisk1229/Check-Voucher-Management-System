@@ -412,3 +412,19 @@
     pointer-events: none;
     z-index: 5;
 }
+
+/* A voided voucher stays in the file and stays readable; it is marked,
+   not hidden. A number that vanishes reads to an auditor exactly like
+   the destroyed document the numbering design exists to prevent. */
+.void-mark { font-size: 20mm; letter-spacing: 3mm; color: rgba(180, 35, 24, .22); }
+
+.void-reason {
+    position: absolute;
+    bottom: 3mm;
+    left: 0;
+    right: 0;
+    text-align: center;
+    font-size: 2.6mm;
+    color: #b42318;
+    pointer-events: none;
+}

@@ -7,6 +7,23 @@ require __DIR__ . '/../src/layout.php';
 use DkCvms\VoucherRepository;
 
 $repo    = new VoucherRepository();
+$notice  = null;
+$problem = null;
+
+// Voiding is the only way to correct a issued voucher: the document is
+// signed and filed, so it is superseded, never edited.
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'void') {
+    try {
+        $repo->void((int) ($_POST['id'] ?? 0), (string) ($_POST['reason'] ?? ''));
+        header('Location: voucher_list.php?voided=1');
+        exit;
+    } catch (Throwable $e) {
+        $problem = $e->getMessage();
+    }
+}
+if (isset($_GET['voided'])) {
+    $notice = 'Voucher voided. Its number stays in the series, and the printed copies are marked.';
+}
 $filters = [
     'q'    => trim((string) ($_GET['q']    ?? '')),
     'from' => trim((string) ($_GET['from'] ?? '')),
@@ -30,7 +47,13 @@ $sortable = [
 $sort = array_key_exists((string) ($_GET['sort'] ?? ''), $sortable) ? (string) $_GET['sort'] : 'date';
 $dir  = (($_GET['dir'] ?? '') === 'asc') ? 'asc' : 'desc';
 
-$vouchers = $repo->search($filters, 100, $sortable[$sort], $dir);
+$perPage = 100;
+$page    = max(1, (int) ($_GET['page'] ?? 1));
+$total   = $repo->count($filters);
+$pages   = max(1, (int) ceil($total / $perPage));
+$page    = min($page, $pages);
+
+$vouchers = $repo->search($filters, $perPage, $sortable[$sort], $dir, ($page - 1) * $perPage);
 
 $shownTotal = array_sum(array_map(
     static fn (array $v): float => (float) $v['total_amount'],
@@ -53,6 +76,12 @@ layout_head('Vouchers', 'voucher_list.php');
 
 <?php if ($swapped): ?>
     <div class="alert ok" role="status">Those dates were the other way round, so they have been swapped.</div>
+<?php endif; ?>
+<?php if ($problem !== null): ?>
+    <div class="alert error" role="alert"><?= e($problem) ?></div>
+<?php endif; ?>
+<?php if ($notice !== null): ?>
+    <div class="alert ok" role="status"><?= e($notice) ?></div>
 <?php endif; ?>
 
 <div class="card">
@@ -100,15 +129,23 @@ layout_head('Vouchers', 'voucher_list.php');
         </thead>
         <tbody>
             <?php foreach ($vouchers as $v): ?>
-            <tr>
-                <td><strong><?= e($v['voucher_no']) ?></strong></td>
+            <?php $void = (int) ($v['is_void'] ?? 0) === 1; ?>
+            <tr<?= $void ? ' class="voided"' : '' ?>>
+                <td><strong><?= e($v['voucher_no']) ?></strong>
+                    <?php if ($void): ?><span class="badge void">Void</span><?php endif; ?>
+                </td>
                 <td><?= e(date('M j, Y', strtotime($v['voucher_date']))) ?></td>
                 <td><?= e($v['payee']) ?></td>
                 <td><?= e($v['project']) ?></td>
                 <td class="num"><?= money($v["total_amount"]) ?></td>
-                <td style="text-align:right">
+                <td style="text-align:right; white-space:nowrap">
                     <a class="btn secondary small"
                        href="voucher_print.php?id=<?= (int) $v['id'] ?>">Reprint</a>
+                    <?php if (!$void): ?>
+                        <button type="button" class="btn secondary small voidBtn"
+                                data-id="<?= (int) $v['id'] ?>"
+                                data-cv="<?= e($v['voucher_no']) ?>">Void</button>
+                    <?php endif; ?>
                 </td>
             </tr>
             <?php endforeach; ?>
@@ -128,5 +165,41 @@ layout_head('Vouchers', 'voucher_list.php');
     </table>
 <?php endif; ?>
 </div>
+
+<?php if ($pages > 1): ?>
+<nav class="pager" aria-label="Voucher pages">
+    <?php for ($p = 1; $p <= $pages; $p++): ?>
+        <?php $qs = http_build_query($filters + ['sort' => $sort, 'dir' => $dir, 'page' => $p]); ?>
+        <?php if ($p === $page): ?>
+            <span class="current" aria-current="page"><?= $p ?></span>
+        <?php else: ?>
+            <a href="?<?= e($qs) ?>"><?= $p ?></a>
+        <?php endif; ?>
+    <?php endfor; ?>
+</nav>
+<?php endif; ?>
+
+<form method="post" id="voidForm" hidden>
+    <input type="hidden" name="action" value="void">
+    <input type="hidden" name="id" id="voidId">
+    <input type="hidden" name="reason" id="voidReason">
+</form>
+<script>
+/* Voiding cannot be undone, so it names the voucher and requires a
+   reason. The reason is printed on the superseded copies. */
+document.querySelectorAll('.voidBtn').forEach(function (b) {
+    b.addEventListener('click', function () {
+        var cv = b.dataset.cv;
+        var why = window.prompt(
+            'Void CV ' + cv + '?\n\nThe number stays in the series and the '
+            + 'printed copies will be marked void. This cannot be undone.\n\n'
+            + 'Reason:');
+        if (why === null || why.trim() === '') { return; }
+        document.getElementById('voidId').value = b.dataset.id;
+        document.getElementById('voidReason').value = why.trim();
+        document.getElementById('voidForm').submit();
+    });
+});
+</script>
 
 <?php layout_foot(); ?>

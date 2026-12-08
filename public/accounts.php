@@ -6,14 +6,16 @@ require __DIR__ . '/../src/layout.php';
 
 use DkCvms\Database;
 
-$message = null;
-$error   = null;
+$error = null;
 
+/* Redirect after a successful POST, so a refresh cannot silently
+   re-toggle an account. The entry form already works this way. */
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
-        $pdo = Database::connection();
+        $pdo    = Database::connection();
+        $action = (string) ($_POST['action'] ?? '');
 
-        if (($_POST['action'] ?? '') === 'add') {
+        if ($action === 'add') {
             $code  = trim((string) $_POST['code']);
             $title = trim((string) $_POST['title']);
             if ($code === '' || $title === '') {
@@ -21,20 +23,48 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             $pdo->prepare('INSERT INTO accounts (code, title) VALUES (:c, :t)')
                 ->execute(['c' => $code, 't' => $title]);
-            $message = 'Account added.';
+            header('Location: accounts.php?msg=added');
+            exit;
         }
 
-        if (($_POST['action'] ?? '') === 'toggle') {
+        if ($action === 'rename') {
+            /* Safe to allow: voucher_lines carries account_title_snapshot,
+               so a past voucher still reprints with the title it was
+               signed under. Correcting a typo cannot rewrite history. */
+            $title = trim((string) $_POST['title']);
+            if ($title === '') {
+                throw new RuntimeException('An account title cannot be empty.');
+            }
+            $pdo->prepare('UPDATE accounts SET title = :t WHERE id = :id')
+                ->execute(['t' => $title, 'id' => (int) $_POST['id']]);
+            header('Location: accounts.php?msg=renamed');
+            exit;
+        }
+
+        if ($action === 'toggle') {
             /* Accounts are retired, never deleted. Past vouchers keep their
-               snapshotted title, and the account disappears from the dropdown. */
+               snapshotted title, and the account leaves the dropdown. */
             $pdo->prepare('UPDATE accounts SET is_active = 1 - is_active WHERE id = :id')
                 ->execute(['id' => (int) $_POST['id']]);
-            $message = 'Account status updated.';
+            header('Location: accounts.php?msg=status');
+            exit;
         }
+    } catch (PDOException $e) {
+        /* The raw constraint text used to reach the screen. */
+        $error = str_contains($e->getMessage(), 'UNIQUE')
+            ? sprintf('Account code "%s" is already in use.', trim((string) ($_POST['code'] ?? '')))
+            : 'That account could not be saved.';
     } catch (Throwable $e) {
         $error = $e->getMessage();
     }
 }
+
+$message = match ((string) ($_GET['msg'] ?? '')) {
+    'added'    => 'Account added.',
+    'renamed'  => 'Account title updated. Vouchers already printed keep their original title.',
+    'status'   => 'Account status updated.',
+    default    => null,
+};
 
 $accounts = Database::all('SELECT * FROM accounts ORDER BY code');
 
@@ -47,19 +77,21 @@ layout_head('Chart of Accounts', 'accounts.php');
     the title they were printed with.
 </p>
 
-<?php if ($error !== null): ?><div class="alert error"><?= e($error) ?></div><?php endif; ?>
-<?php if ($message !== null): ?><div class="alert ok"><?= e($message) ?></div><?php endif; ?>
+<?php if ($error !== null): ?><div class="alert error" role="alert"><?= e($error) ?></div><?php endif; ?>
+<?php if ($message !== null): ?><div class="alert ok" role="status"><?= e($message) ?></div><?php endif; ?>
 
 <div class="card">
     <form method="post" class="grid cols-4" style="align-items:end">
         <input type="hidden" name="action" value="add">
         <div>
             <label for="code">Code</label>
-            <input type="text" id="code" name="code" required>
+            <input type="text" id="code" name="code" required
+                   value="<?= e($_POST['code'] ?? '') ?>">
         </div>
         <div style="grid-column: span 2">
             <label for="title">Account title</label>
-            <input type="text" id="title" name="title" required>
+            <input type="text" id="title" name="title" required
+                   value="<?= e($_POST['title'] ?? '') ?>">
         </div>
         <div><button type="submit" class="btn" style="height:38px">Add account</button></div>
     </form>
@@ -75,7 +107,15 @@ layout_head('Chart of Accounts', 'accounts.php');
             <?php foreach ($accounts as $a): ?>
             <tr>
                 <td><?= e($a['code']) ?></td>
-                <td><?= e($a['title']) ?></td>
+                <td>
+                    <form method="post" class="inline-rename">
+                        <input type="hidden" name="action" value="rename">
+                        <input type="hidden" name="id" value="<?= (int) $a['id'] ?>">
+                        <input type="text" name="title" value="<?= e($a['title']) ?>"
+                               aria-label="Title of account <?= e($a['code']) ?>">
+                        <button type="submit" class="btn secondary small">Save</button>
+                    </form>
+                </td>
                 <td>
                     <span class="badge"<?= $a['is_active'] ? ' style="background:#ecfdf3;color:#067647"' : '' ?>>
                         <?= $a['is_active'] ? 'Active' : 'Retired' ?>

@@ -150,8 +150,20 @@
         advance(t);
     });
 
-    linesBody.addEventListener('input', recalc);
-    checksBody.addEventListener('input', recalc);
+    /* The note is a live region, so announce it once the typing stops
+       rather than on every digit. */
+    var announce;
+    function recalcDebounced() {
+        noteEl.setAttribute('aria-live', 'off');
+        recalc();
+        window.clearTimeout(announce);
+        announce = window.setTimeout(function () {
+            noteEl.setAttribute('aria-live', 'polite');
+        }, 500);
+    }
+
+    linesBody.addEventListener('input', recalcDebounced);
+    checksBody.addEventListener('input', recalcDebounced);
 
     /* Normalise an amount when the field is left, so she can see it was
        understood rather than wondering why the total looks wrong. */

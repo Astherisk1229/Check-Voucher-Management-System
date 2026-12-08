@@ -78,6 +78,11 @@ function render_copy(array $v): void
     <div class="voucher-copy">
 <?php if (!empty($v['is_demo'])): ?>
         <div class="demo-mark">SAMPLE &mdash; NOT A VALID VOUCHER</div>
+<?php elseif (!empty($v['is_void'])): ?>
+        <div class="demo-mark void-mark">VOID</div>
+        <?php if (!empty($v['void_reason'])): ?>
+            <div class="void-reason">Voided: <?= e($v['void_reason']) ?></div>
+        <?php endif; ?>
 <?php endif; ?>
 
         <div class="v-letterhead">

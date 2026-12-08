@@ -177,6 +177,45 @@ final class VoucherRepository
         }
     }
 
+    /**
+     * Mark a voucher void. There is deliberately no update(): a signed,
+     * filed document is not edited, it is voided and reissued. The
+     * number stays consumed, so the printed series keeps the
+     * contiguity the numbering design exists to protect.
+     *
+     * AND is_void = 0 makes a second void a no-op rather than silently
+     * overwriting the first reason.
+     */
+    public function void(int $id, string $reason): void
+    {
+        $reason = trim($reason);
+        if ($reason === '') {
+            throw new RuntimeException('A reason is required to void a voucher.');
+        }
+
+        $stmt = Database::connection()->prepare(
+            "UPDATE vouchers
+                SET is_void     = 1,
+                    void_reason = :r,
+                    updated_at  = datetime('now','localtime')
+              WHERE id = :id AND is_void = 0"
+        );
+        $stmt->execute(['r' => $reason, 'id' => $id]);
+
+        if ($stmt->rowCount() === 0) {
+            throw new RuntimeException('That voucher does not exist, or is already void.');
+        }
+    }
+
+    /** Total rows matching the filters, for the list's pager. */
+    public function count(array $filters = []): int
+    {
+        [$where, $params] = self::buildWhere($filters);
+        $row = Database::one('SELECT COUNT(*) AS c FROM vouchers WHERE ' . $where, $params);
+
+        return (int) ($row['c'] ?? 0);
+    }
+
     private static function nullDate(?string $v): ?string
     {
         return ($v === null || trim($v) === '') ? null : $v;
@@ -224,13 +263,15 @@ final class VoucherRepository
      * @param string $orderBy Column name, already whitelisted by the caller.
      * @param string $dir     'asc' or 'desc'; anything else is treated as desc.
      */
-    public function search(
-        array $filters = [],
-        int $limit = 100,
-        string $orderBy = 'voucher_date',
-        string $dir = 'desc'
-    ): array {
-        $sql    = 'SELECT * FROM vouchers WHERE 1 = 1';
+    /**
+     * Shared by search() and count(), so a filtered total can never
+     * describe a different set of rows than the table above it.
+     *
+     * @return array{0: string, 1: array<string, string>}
+     */
+    private static function buildWhere(array $filters): array
+    {
+        $sql    = '1 = 1';
         $params = [];
 
         if (($filters['q'] ?? '') !== '') {
@@ -250,6 +291,19 @@ final class VoucherRepository
             $params['to'] = $filters['to'];
         }
 
+        return [$sql, $params];
+    }
+
+    public function search(
+        array $filters = [],
+        int $limit = 100,
+        string $orderBy = 'voucher_date',
+        string $dir = 'desc',
+        int $offset = 0
+    ): array {
+        [$where, $params] = self::buildWhere($filters);
+        $sql = 'SELECT * FROM vouchers WHERE ' . $where;
+
         // Guarded again here: this method is public, and the column
         // name cannot be bound as a parameter.
         $allowed = ['voucher_date', 'voucher_no', 'payee', 'total_amount'];
@@ -258,7 +312,8 @@ final class VoucherRepository
         }
         $dir = strtolower($dir) === 'asc' ? 'ASC' : 'DESC';
 
-        $sql .= " ORDER BY {$orderBy} {$dir}, id DESC LIMIT " . (int) $limit;
+        $sql .= " ORDER BY {$orderBy} {$dir}, id DESC"
+              . ' LIMIT ' . (int) $limit . ' OFFSET ' . max(0, $offset);
 
         return Database::all($sql, $params);
     }
