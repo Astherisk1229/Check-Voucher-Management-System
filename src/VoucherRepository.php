@@ -220,8 +220,16 @@ final class VoucherRepository
         return $voucher;
     }
 
-    public function search(array $filters = [], int $limit = 100): array
-    {
+    /**
+     * @param string $orderBy Column name, already whitelisted by the caller.
+     * @param string $dir     'asc' or 'desc'; anything else is treated as desc.
+     */
+    public function search(
+        array $filters = [],
+        int $limit = 100,
+        string $orderBy = 'voucher_date',
+        string $dir = 'desc'
+    ): array {
         $sql    = 'SELECT * FROM vouchers WHERE 1 = 1';
         $params = [];
 
@@ -242,7 +250,15 @@ final class VoucherRepository
             $params['to'] = $filters['to'];
         }
 
-        $sql .= ' ORDER BY voucher_date DESC, id DESC LIMIT ' . (int) $limit;
+        // Guarded again here: this method is public, and the column
+        // name cannot be bound as a parameter.
+        $allowed = ['voucher_date', 'voucher_no', 'payee', 'total_amount'];
+        if (!in_array($orderBy, $allowed, true)) {
+            $orderBy = 'voucher_date';
+        }
+        $dir = strtolower($dir) === 'asc' ? 'ASC' : 'DESC';
+
+        $sql .= " ORDER BY {$orderBy} {$dir}, id DESC LIMIT " . (int) $limit;
 
         return Database::all($sql, $params);
     }

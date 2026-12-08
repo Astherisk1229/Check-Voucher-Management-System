@@ -103,6 +103,26 @@
     function addLineRow()  { return addRow(linesBody,  CAP.lines,  lineCapEl, 'lines'); }
     function addCheckRow() { return addRow(checksBody, CAP.checks, chkCapEl,  'checks'); }
 
+    /* Removing a row is not confirmed: it is one row, retyping it is
+       cheap, and a dialog on every stray row costs more than the
+       mistake. The last row is cleared rather than removed, so the
+       grid is never empty. */
+    function wireRemove(body, cap, capEl, label) {
+        body.addEventListener('click', function (ev) {
+            var btn = ev.target.closest ? ev.target.closest('.rowDel') : null;
+            if (!btn) { return; }
+            var row = btn.closest('tr');
+            if (body.rows.length <= 1) {
+                row.querySelectorAll('input').forEach(function (i) { i.value = ''; });
+                row.querySelectorAll('select').forEach(function (x) { x.selectedIndex = 0; });
+            } else {
+                row.remove();
+            }
+            showCap(body, cap, capEl, label);
+            recalc();
+        });
+    }
+
     /* Enter means "next field", as it does in a spreadsheet - not
        "issue a voucher number", which is irreversible. Ctrl+Enter and the
        button are the deliberate ways to save. */
@@ -165,6 +185,21 @@
     window.addEventListener('pageshow', function () {
         saveBtn.disabled = false;
         saveBtn.textContent = 'Save & print';
+    });
+
+    wireRemove(linesBody,  CAP.lines,  lineCapEl, 'lines');
+    wireRemove(checksBody, CAP.checks, chkCapEl,  'checks');
+
+    /* Cancel and the four nav links used to discard the voucher with no
+       warning. This also makes the sidebar's primary action safe on
+       this page, since clicking it reloads the form. */
+    var dirty = false;
+    form.addEventListener('input', function () { dirty = true; });
+    form.addEventListener('submit', function () { dirty = false; });
+    window.addEventListener('beforeunload', function (ev) {
+        if (!dirty) { return; }
+        ev.preventDefault();
+        ev.returnValue = '';
     });
 
     showCap(linesBody,  CAP.lines,  lineCapEl, 'lines');

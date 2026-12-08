@@ -14,6 +14,23 @@ $accounts = Database::all(
 
 // The printed form's capacity. Both this form and voucher_print.php read
 // these, so the box depth on screen always matches the box on paper.
+// Values already typed on past vouchers, offered as suggestions. The
+// signatories genuinely change per voucher, so these are suggestions,
+// never defaults - she still picks, she just stops retyping.
+$suggestFor = static function (string $column): array {
+    // $column comes only from the whitelist below, never from input.
+    return array_column(Database::all(
+        "SELECT DISTINCT {$column} AS v FROM vouchers
+          WHERE {$column} IS NOT NULL AND TRIM({$column}) <> ''
+       ORDER BY {$column} LIMIT 200"
+    ), 'v');
+};
+$suggest = [];
+foreach (['payee', 'address', 'bank', 'prepared_by',
+          'approved_by', 'reviewed_by', 'received_by'] as $column) {
+    $suggest[$column] = $suggestFor($column);
+}
+
 $maxLines  = (int) config('print.max_lines', 7);
 $maxChecks = (int) config('print.max_checks', 5);
 
@@ -128,12 +145,22 @@ layout_head('New Voucher', 'voucher_new.php');
     <div class="alert error"><?= e($error) ?></div>
 <?php endif; ?>
 
+<?php
+// One datalist per suggestible field.
+foreach ($suggest as $column => $values):
+    if ($values === []) { continue; } ?>
+    <datalist id="dl_<?= e($column) ?>">
+        <?php foreach ($values as $v): ?><option value="<?= e($v) ?>"><?php endforeach; ?>
+    </datalist>
+<?php endforeach; ?>
+
 <form method="post" id="voucherForm">
     <div class="card">
         <div class="grid cols-3">
             <div style="grid-column: span 2">
                 <label for="payee">Payee</label>
-                <input type="text" id="payee" name="payee" required
+                <input type="text" id="payee" name="payee" required autofocus
+                       list="dl_payee" autocomplete="off"
                        value="<?= e($_POST['payee'] ?? '') ?>">
             </div>
             <div>
@@ -145,7 +172,8 @@ layout_head('New Voucher', 'voucher_new.php');
         <div class="grid cols-3" style="margin-top:14px">
             <div style="grid-column: span 2">
                 <label for="address">Address</label>
-                <input type="text" id="address" name="address" value="<?= e($_POST['address'] ?? '') ?>">
+                <input type="text" id="address" name="address" list="dl_address" autocomplete="off"
+                   value="<?= e($_POST['address'] ?? '') ?>">
             </div>
             <div>
                 <label for="project">Project</label>
@@ -154,7 +182,8 @@ layout_head('New Voucher', 'voucher_new.php');
         </div>
         <div style="margin-top:14px">
             <label for="bank">Bank</label>
-            <input type="text" id="bank" name="bank" value="<?= e($_POST['bank'] ?? '') ?>">
+            <input type="text" id="bank" name="bank" list="dl_bank" autocomplete="off"
+                   value="<?= e($_POST['bank'] ?? '') ?>">
         </div>
     </div>
 
@@ -163,9 +192,12 @@ layout_head('New Voucher', 'voucher_new.php');
         <table class="data" id="linesTable">
             <thead>
                 <tr>
-                    <th style="width:48%">Description</th>
+                    <!-- Matches the printed voucher's column exactly; she is
+                         transcribing from the paper form. -->
+                    <th style="width:44%">For payment of the following</th>
                     <th style="width:32%">Account</th>
-                    <th class="num" style="width:20%">Amount</th>
+                    <th class="num" style="width:18%">Amount</th>
+                    <th style="width:38px"><span class="sr-only">Remove</span></th>
                 </tr>
             </thead>
             <tbody>
@@ -195,6 +227,8 @@ layout_head('New Voucher', 'voucher_new.php');
                     </td>
                     <td><input type="text" inputmode="decimal" class="num lineAmt"
                                name="line_amount[]" value="<?= e($postAmts[$i] ?? '') ?>"></td>
+                    <td><button type="button" class="rowDel"
+                                aria-label="Remove line <?= $i + 1 ?>">&times;</button></td>
                 </tr>
                 <?php endfor; ?>
             </tbody>
@@ -202,6 +236,7 @@ layout_head('New Voucher', 'voucher_new.php');
                 <tr>
                     <th colspan="2" style="text-align:right">Total</th>
                     <th class="num" id="lineTotal">0.00</th>
+                    <th></th>
                 </tr>
             </tfoot>
         </table>
@@ -218,7 +253,8 @@ layout_head('New Voucher', 'voucher_new.php');
                 <tr>
                     <th style="width:34%">Check date</th>
                     <th style="width:34%">Check number</th>
-                    <th class="num" style="width:32%">Amount</th>
+                    <th class="num" style="width:30%">Amount</th>
+                    <th style="width:38px"><span class="sr-only">Remove</span></th>
                 </tr>
             </thead>
             <tbody>
@@ -236,6 +272,8 @@ layout_head('New Voucher', 'voucher_new.php');
                                value="<?= e($postCNos[$i] ?? '') ?>"></td>
                     <td><input type="text" inputmode="decimal" class="num checkAmt"
                                name="check_amount[]" value="<?= e($postCAmts[$i] ?? '') ?>"></td>
+                    <td><button type="button" class="rowDel"
+                                aria-label="Remove check <?= $i + 1 ?>">&times;</button></td>
                 </tr>
                 <?php endfor; ?>
             </tbody>
@@ -243,6 +281,7 @@ layout_head('New Voucher', 'voucher_new.php');
                 <tr>
                     <th colspan="2" style="text-align:right">Total</th>
                     <th class="num" id="checkTotal">0.00</th>
+                    <th></th>
                 </tr>
             </tfoot>
         </table>
@@ -254,35 +293,32 @@ layout_head('New Voucher', 'voucher_new.php');
     </div>
 
     <div class="card">
+        <?php
+        // Name and date are grouped per signatory, so Tab runs
+        // prepared_by -> prepared_date rather than jumping across the
+        // grid to approved_by. Dates are not pre-filled: a date
+        // printing above an empty name line is worse than a blank.
+        $signatories = [
+            ['prepared_by',  'Prepared by',          'prepared_date', 'Date prepared'],
+            ['approved_by',  'Approved by',          'approved_date', 'Date approved'],
+            ['reviewed_by',  'Reviewed by',          null,            null],
+            ['received_by',  'Payment received by',  null,            null],
+        ];
+        ?>
         <div class="grid cols-2">
+            <?php foreach ($signatories as [$nameF, $nameL, $dateF, $dateL]): ?>
             <div>
-                <label for="prepared_by">Prepared by</label>
-                <input type="text" id="prepared_by" name="prepared_by" value="<?= e($_POST['prepared_by'] ?? '') ?>">
+                <label for="<?= e($nameF) ?>"><?= e($nameL) ?></label>
+                <input type="text" id="<?= e($nameF) ?>" name="<?= e($nameF) ?>"
+                       list="dl_<?= e($nameF) ?>" autocomplete="off"
+                       value="<?= e($_POST[$nameF] ?? '') ?>">
+                <?php if ($dateF !== null): ?>
+                    <label for="<?= e($dateF) ?>" style="margin-top:10px"><?= e($dateL) ?></label>
+                    <input type="date" id="<?= e($dateF) ?>" name="<?= e($dateF) ?>"
+                           value="<?= e($_POST[$dateF] ?? '') ?>">
+                <?php endif; ?>
             </div>
-            <div>
-                <label for="approved_by">Approved by</label>
-                <input type="text" id="approved_by" name="approved_by" value="<?= e($_POST['approved_by'] ?? '') ?>">
-            </div>
-        </div>
-        <div class="grid cols-2" style="margin-top:14px">
-            <div>
-                <label for="prepared_date">Date prepared</label>
-                <input type="date" id="prepared_date" name="prepared_date" value="<?= e($_POST['prepared_date'] ?? date('Y-m-d')) ?>">
-            </div>
-            <div>
-                <label for="approved_date">Date approved</label>
-                <input type="date" id="approved_date" name="approved_date" value="<?= e($_POST['approved_date'] ?? '') ?>">
-            </div>
-        </div>
-        <div class="grid cols-2" style="margin-top:14px">
-            <div>
-                <label for="reviewed_by">Reviewed by</label>
-                <input type="text" id="reviewed_by" name="reviewed_by" value="<?= e($_POST['reviewed_by'] ?? '') ?>">
-            </div>
-            <div>
-                <label for="received_by">Payment received by</label>
-                <input type="text" id="received_by" name="received_by" value="<?= e($_POST['received_by'] ?? '') ?>">
-            </div>
+            <?php endforeach; ?>
         </div>
         <div style="margin-top:18px; display:flex; gap:10px">
             <button type="submit" class="btn" id="saveBtn">Save &amp; print</button>

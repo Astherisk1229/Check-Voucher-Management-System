@@ -242,6 +242,13 @@ function render_copy(array $v): void
 </head>
 <body>
 
+<?php if (isset($_GET['saved'])): ?>
+<div class="saved-bar no-print" role="status">
+    Saved as CV <strong><?= e($voucher['voucher_no']) ?></strong>.
+    <a href="voucher_new.php">Start another voucher</a>
+</div>
+<?php endif; ?>
+
 <div class="print-bar no-print">
     <button type="button" onclick="window.print()">Print</button>
     <a class="secondary" href="voucher_list.php">Back to list</a>
@@ -249,6 +256,14 @@ function render_copy(array $v): void
         Set paper to A4, scale 100%, and turn OFF headers and footers.
     </span>
 </div>
+
+<?php if (isset($_GET['saved'])): ?>
+<script>
+/* The button says "Save & print", so print. Deferred to load so the
+   letterhead image is in place before the dialog opens. */
+window.addEventListener('load', function () { window.print(); });
+</script>
+<?php endif; ?>
 
 <div class="sheet">
     <?php render_copy($voucher); ?>

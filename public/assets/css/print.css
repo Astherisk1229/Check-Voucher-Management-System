@@ -382,6 +382,17 @@
     .print-hint { margin-left: auto; font-size: 12px; color: #555; }
 }
 
+.saved-bar {
+    margin: 0 auto 10px;
+    max-width: 210mm;
+    padding: 10px 14px;
+    border-radius: 6px;
+    background: #ecfdf3;
+    border: 1px solid #067647;
+    color: #04503a;
+    font: 14px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
 /* ------------------------------------------------------------------
    Demo watermark. Absolutely positioned, so it adds no height and the
    137mm per-copy budget is untouched. Only ?demo=1 sets is_demo.
