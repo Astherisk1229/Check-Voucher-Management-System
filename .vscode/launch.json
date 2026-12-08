@@ -1,0 +1,19 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Run the voucher app",
+      "type": "php",
+      "request": "launch",
+      "program": "${workspaceFolder}/bin/startup.php",
+      "cwd": "${workspaceFolder}",
+      "env": { "CVMS_DATA_DIR": "${workspaceFolder}/data", "CVMS_DEBUG": "1" }
+    },
+    {
+      "name": "Listen for Xdebug",
+      "type": "php",
+      "request": "launch",
+      "port": 9003
+    }
+  ]
+}

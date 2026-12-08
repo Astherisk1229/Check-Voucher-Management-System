@@ -1,0 +1,146 @@
+# ============================================================
+#  Builds the Windows installer and publishes it to Releases.
+#
+#  Trigger:  git tag v1.0.0 && git push origin v1.0.0
+#  Result:   DKTradingCheckVoucher-Setup-1.0.0.exe on the
+#            repository's Releases page, ready to download.
+#
+#  Runs on a Windows runner because Inno Setup and the portable
+#  PHP build are both Windows-only. Nobody on the team needs a
+#  Windows machine to cut a release.
+# ============================================================
+name: Build Windows installer
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:          # lets you build a test installer by hand
+
+permissions:
+  contents: write             # needed to create the Release
+
+env:
+  # Pin the runtime. An unpinned "latest" means two builds of the
+  # same tag can ship different PHP versions.
+  PHP_VERSION: 8.3.14
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Work out the version
+        id: ver
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF -like 'refs/tags/v*') {
+            $v = $env:GITHUB_REF -replace '^refs/tags/v',''
+          } else {
+            $v = "0.0.0-dev+$($env:GITHUB_SHA.Substring(0,7))"
+          }
+          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "Building version $v"
+
+      - name: Stage the application
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path build\app | Out-Null
+          # Ship only what the app needs at runtime.
+          Copy-Item -Recurse -Force public   build\app\public
+          Copy-Item -Recurse -Force src      build\app\src
+          Copy-Item -Recurse -Force bin      build\app\bin
+          Copy-Item -Recurse -Force config   build\app\config
+          Copy-Item -Recurse -Force database build\app\database
+          Copy-Item -Recurse -Force launcher build\app\launcher
+          Copy-Item -Force router.php        build\app\router.php
+          Copy-Item -Force README.md         build\app\README.md
+
+      - name: Download the portable PHP runtime
+        shell: pwsh
+        run: |
+          $url = "https://windows.php.net/downloads/releases/php-$env:PHP_VERSION-nts-Win32-vs16-x64.zip"
+          Write-Host "Fetching $url"
+          Invoke-WebRequest -Uri $url -OutFile php.zip -UseBasicParsing
+          Expand-Archive php.zip -DestinationPath build\app\php -Force
+          # Trim what a single-user voucher app will never load.
+          Remove-Item -Recurse -Force build\app\php\dev -ErrorAction SilentlyContinue
+          Remove-Item -Force build\app\php\php-cgi.exe  -ErrorAction SilentlyContinue
+          Remove-Item -Force build\app\php\phpdbg.exe   -ErrorAction SilentlyContinue
+
+      - name: Write php.ini
+        shell: pwsh
+        run: |
+          # pdo_sqlite is the only hard requirement; intl merely improves
+          # number-to-words and the app falls back without it.
+          @'
+          extension_dir = "ext"
+          extension=pdo_sqlite
+          extension=sqlite3
+          extension=mbstring
+          extension=openssl
+          date.timezone = Asia/Manila
+          display_errors = Off
+          log_errors = On
+          '@ | Set-Content -Encoding ASCII build\app\php\php.ini
+
+      - name: Verify the bundled runtime actually works
+        shell: pwsh
+        run: |
+          $php = "build\app\php\php.exe"
+          & $php -v
+          # Fail the build here rather than on the clerk's PC.
+          & $php -r "if(!extension_loaded('pdo_sqlite')){fwrite(STDERR,'pdo_sqlite missing');exit(1);} echo 'pdo_sqlite OK';"
+          if ($LASTEXITCODE -ne 0) { throw "Bundled PHP cannot open SQLite databases" }
+          # Lint every shipped PHP file.
+          Get-ChildItem -Recurse -Filter *.php build\app\src, build\app\public, build\app\bin |
+            ForEach-Object {
+              & $php -l $_.FullName | Out-Null
+              if ($LASTEXITCODE -ne 0) { throw "Syntax error in $($_.FullName)" }
+            }
+          Write-Host "Runtime and sources verified"
+
+      - name: Smoke-test a clean first launch
+        shell: pwsh
+        run: |
+          $env:CVMS_DATA_DIR = "$env:RUNNER_TEMP\cvms-smoke"
+          & "build\app\php\php.exe" "build\app\bin\startup.php"
+          if ($LASTEXITCODE -ne 0) { throw "First launch failed" }
+          if (-not (Test-Path "$env:RUNNER_TEMP\cvms-smoke\dk_cvms.sqlite")) {
+            throw "First launch did not create the database"
+          }
+          Write-Host "Clean first launch OK"
+
+      - name: Compile the installer
+        shell: pwsh
+        run: |
+          # Inno Setup ships on the GitHub Windows runner image.
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" `
+              "/DAppVersion=${{ steps.ver.outputs.version }}" `
+              "installer\setup.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+          Get-ChildItem dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: dist/*.exe
+
+      - name: Publish to Releases
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.exe
+          generate_release_notes: true
+          body: |
+            ## Installing
+
+            1. Download `DKTradingCheckVoucher-Setup-${{ steps.ver.outputs.version }}.exe` below.
+            2. Run it. Windows will warn that the publisher is unknown —
+               click **More info**, then **Run anyway**. This happens because
+               the installer is not code-signed; it is expected.
+            3. Open **DK Trading Check Voucher** from the desktop.
+
+            Your vouchers are stored in your user folder, so updating or
+            uninstalling the program never deletes them.

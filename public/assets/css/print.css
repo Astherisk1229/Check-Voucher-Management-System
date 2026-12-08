@@ -1,0 +1,383 @@
+/* ============================================================
+   DK Trading check voucher - A4, two copies per sheet.
+
+   Laid out to match the company's existing Excel form:
+     blue CHECK VOUCHER bar, green logotype, Payee/Addrs over
+     Date/Project with Bank at the right, a single-Amount line
+     table, a multi-row check table, and a four-slot signature
+     block.
+
+   Dimensions are in millimetres so every value can be checked
+   against a ruler held to the paper form. Values marked ADJUST
+   are the ones most likely to need tuning.
+   ============================================================ */
+
+@page {
+    size: A4 portrait;
+    /* Margins live here, not in the browser print dialog, so output
+       does not change when someone else prints it. */
+    margin: 7mm 8mm;
+}
+
+/* ---------- Screen preview --------------------------------- */
+.sheet {
+    width: 194mm;                 /* 210mm - 2 x 8mm margin */
+    margin: 0 auto 10mm;
+    background: #fff;
+    box-shadow: 0 0 6px rgba(0, 0, 0, .25);
+    padding: 4mm;
+    box-sizing: border-box;
+}
+
+/* ---------- One voucher copy -------------------------------
+   Printable height is 283mm (297 - 2 x 7mm). Two copies at
+   137mm + a 6mm cut band = 280mm, leaving 3mm of slack.
+   ADJUST if the company's form is a different depth.
+   ----------------------------------------------------------- */
+.voucher-copy {
+    height: 137mm;
+    box-sizing: border-box;
+    padding: 0;
+    position: relative;
+    font-family: Arial, Helvetica, sans-serif;
+    font-size: 8.5pt;
+    line-height: 1.2;
+    color: #000;
+}
+
+.cut-line {
+    height: 6mm;
+    position: relative;
+}
+
+.cut-line::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 0;
+    right: 0;
+    border-bottom: 0.2mm dashed #9aa0a6;
+}
+
+.cut-line::after {
+    content: "\2702";
+    position: absolute;
+    right: 0;
+    top: 0.3mm;
+    font-size: 7pt;
+    color: #9aa0a6;
+    background: #fff;
+    padding-left: 1.5mm;
+}
+
+/* ---------- Letterhead -------------------------------------- */
+.v-letterhead {
+    display: flex;
+    align-items: center;
+    gap: 3mm;
+    padding: 0 0 1.5mm;
+}
+
+.v-logo {
+    width: 17mm;
+    height: 13mm;
+    object-fit: contain;
+    flex: 0 0 auto;
+}
+
+/* Placeholder shown when no logo file has been dropped in yet. */
+.v-logo-slot {
+    width: 17mm;
+    height: 13mm;
+    flex: 0 0 auto;
+    border: 0.25mm dashed #b9bec4;
+    color: #b9bec4;
+    font-size: 5.5pt;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    line-height: 1.1;
+}
+
+.v-letterhead-text {
+    flex: 1 1 auto;
+    text-align: center;
+    padding-right: 17mm;    /* optically centre against the logo */
+}
+
+.v-company {
+    font-family: Georgia, "Times New Roman", serif;
+    font-style: italic;
+    font-weight: 700;
+    font-size: 16pt;
+    line-height: 1.05;
+    letter-spacing: .2mm;
+}
+
+.v-address,
+.v-tel {
+    font-family: Georgia, "Times New Roman", serif;
+    font-style: italic;
+    font-size: 7.5pt;
+    line-height: 1.25;
+}
+
+/* ---------- Blue title bar ---------------------------------- */
+.v-bar {
+    display: flex;
+    align-items: stretch;
+    border: 0.3mm solid #000;
+    border-bottom: none;
+}
+
+.v-bar-title {
+    flex: 1 1 auto;
+    color: #fff;
+    font-weight: 700;
+    font-size: 11pt;
+    letter-spacing: .3mm;
+    padding: 1.2mm 2mm;
+}
+
+.v-bar-cvno {
+    flex: 0 0 52mm;
+    display: flex;
+    align-items: stretch;
+    border-left: 0.3mm solid #000;
+    background: #fff;
+}
+
+.v-bar-cvno .lbl {
+    flex: 0 0 15mm;
+    padding: 1.2mm 1.5mm;
+    font-weight: 700;
+    font-size: 9pt;
+    border-right: 0.3mm solid #000;
+    background: #fff;
+    color: #000;
+}
+
+.v-bar-cvno .val {
+    flex: 1 1 auto;
+    padding: 1.2mm 2mm;
+    font-weight: 700;
+    font-size: 10pt;
+    font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Payee / Date / Bank grid ------------------------ */
+.v-meta {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    font-size: 8.5pt;
+}
+
+.v-meta td {
+    border: 0.3mm solid #000;
+    padding: 1.1mm 1.5mm;
+    vertical-align: top;
+    overflow-wrap: break-word;
+}
+
+.v-meta td.lbl {
+    font-style: italic;
+    white-space: nowrap;
+    border-right: none;
+    padding-right: 0.5mm;
+}
+
+.v-meta td.val {
+    border-left: none;
+}
+
+.v-meta td.bank-lbl {
+    font-style: italic;
+    vertical-align: top;
+    white-space: nowrap;
+    border-right: none;
+    padding-right: 0.5mm;
+}
+
+.v-meta td.bank-val {
+    vertical-align: top;
+    border-left: none;
+}
+
+/* ---------- "For Payment of the Following" table ------------ */
+.v-lines {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    font-size: 8.5pt;
+}
+
+.v-lines th,
+.v-lines td {
+    border: 0.3mm solid #000;
+    padding: 1.1mm 1.5mm;
+    vertical-align: top;
+}
+
+.v-lines thead th {
+    font-style: italic;
+    font-weight: 400;
+    text-align: center;
+    font-size: 8.5pt;
+}
+
+.v-lines td.num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.v-lines tbody tr { height: 6mm; }         /* ADJUST row depth */
+
+.v-lines tfoot td {
+    font-style: italic;
+    font-weight: 700;
+    border-top: 0.5mm solid #000;
+}
+
+.v-lines tfoot td.total-label { text-align: left; }
+
+/* ---------- Bottom half: checks + signatures ---------------- */
+.v-bottom {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    margin-top: 1.5mm;
+}
+
+.v-bottom > tbody > tr > td {
+    vertical-align: top;
+    padding: 0;
+}
+
+.v-bottom > tbody > tr > td.gap { width: 2mm; }
+
+/* Check table */
+.v-checks {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    font-size: 8.5pt;
+}
+
+.v-checks th,
+.v-checks td {
+    border: 0.3mm solid #000;
+    padding: 1.1mm 1.5mm;
+}
+
+.v-checks thead th {
+    font-weight: 400;
+    text-align: center;
+}
+
+.v-checks td.num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.v-checks tbody tr { height: 6mm; }
+
+/* Signature block */
+.v-sign {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    font-size: 8.5pt;
+}
+
+.v-sign td {
+    border: 0.3mm solid #000;
+    padding: 1.1mm 1.5mm;
+    vertical-align: top;
+}
+
+.v-sign td.tall   { height: 14mm; }        /* room to sign */
+.v-sign td.shortr { height: 7mm; }
+
+.v-sign .slot-lbl {
+    font-style: italic;
+    display: block;
+}
+
+.v-sign .slot-val {
+    display: block;
+    margin-top: 0.8mm;
+    font-style: normal;
+}
+
+.v-sign td.right-lbl { text-align: right; font-style: italic; }
+
+/* ============================================================
+   Print-only rules
+   ============================================================ */
+@media print {
+    html, body { margin: 0; padding: 0; background: #fff; }
+
+    .no-print { display: none !important; }
+
+    .sheet {
+        width: auto;
+        margin: 0;
+        padding: 0;
+        box-shadow: none;
+    }
+
+    /* Never split a voucher across pages. */
+    .voucher-copy {
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+
+    /* Force the blue bar and any shading to actually print. */
+    * {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+}
+
+/* ============================================================
+   Screen-only chrome
+   ============================================================ */
+@media screen {
+    body {
+        background: #d8dbe0;
+        margin: 0;
+        padding: 10mm 0;
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+
+    .print-bar {
+        max-width: 194mm;
+        margin: 0 auto 6mm;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+    }
+
+    .print-bar button,
+    .print-bar a {
+        font: inherit;
+        font-size: 14px;
+        padding: 8px 16px;
+        border: 1px solid #0b5ed7;
+        background: #0d6efd;
+        color: #fff;
+        border-radius: 4px;
+        cursor: pointer;
+        text-decoration: none;
+    }
+
+    .print-bar a.secondary {
+        background: #fff;
+        color: #333;
+        border-color: #adb5bd;
+    }
+
+    .print-hint { margin-left: auto; font-size: 12px; color: #555; }
+}

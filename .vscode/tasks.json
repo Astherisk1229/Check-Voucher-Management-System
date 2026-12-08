@@ -1,0 +1,27 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Serve (dev)",
+      "type": "shell",
+      "command": "php bin/startup.php && php -S 127.0.0.1:8750 -t public router.php",
+      "options": {
+        "env": {
+          "CVMS_DATA_DIR": "${workspaceFolder}/data",
+          "CVMS_DEBUG": "1"
+        }
+      },
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated"
+      }
+    },
+    {
+      "label": "Lint all PHP",
+      "type": "shell",
+      "command": "for f in $(find src public bin -name '*.php'); do php -l \"$f\"; done",
+      "problemMatcher": []
+    }
+  ]
+}

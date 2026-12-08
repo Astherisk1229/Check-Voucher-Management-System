@@ -1,0 +1,22 @@
+# Machine-specific config
+config/config.local.php
+
+# Runtime data - never commit vouchers
+data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# Build output
+build/
+dist/
+php/
+
+# Editor / OS
+.vscode/settings.json
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log

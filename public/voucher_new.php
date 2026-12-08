@@ -1,0 +1,245 @@
+<?php
+declare(strict_types=1);
+
+require __DIR__ . '/../src/bootstrap.php';
+require __DIR__ . '/../src/layout.php';
+
+use DkCvms\Database;
+use DkCvms\VoucherRepository;
+
+$repo     = new VoucherRepository();
+$accounts = Database::all(
+    'SELECT id, code, title FROM accounts WHERE is_active = 1 ORDER BY code'
+);
+
+$error = null;
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    try {
+        $lines = [];
+        foreach ($_POST['line_particulars'] ?? [] as $i => $particulars) {
+            $particulars = trim((string) $particulars);
+            $amount      = (float) ($_POST['line_amount'][$i] ?? 0);
+            $accountId   = $_POST['line_account'][$i] ?? '';
+
+            if ($particulars === '' && $amount === 0.0 && $accountId === '') {
+                continue;   // row left blank
+            }
+            if ($particulars === '') {
+                throw new RuntimeException('A payment line has an amount but no description.');
+            }
+            $lines[] = [
+                'particulars' => $particulars,
+                'account_id'  => $accountId,
+                'amount'      => $amount,
+            ];
+        }
+
+        if ($lines === []) {
+            throw new RuntimeException('Enter at least one payment line.');
+        }
+
+        $checks = [];
+        foreach ($_POST['check_no'] ?? [] as $i => $cno) {
+            $checks[] = [
+                'check_no'   => trim((string) $cno),
+                'check_date' => $_POST['check_date'][$i] ?? '',
+                'amount'     => (float) ($_POST['check_amount'][$i] ?? 0),
+            ];
+        }
+
+        if (trim((string) ($_POST['payee'] ?? '')) === '') {
+            throw new RuntimeException('Payee is required.');
+        }
+
+        $lineTotal  = array_sum(array_column($lines, 'amount'));
+        $checkTotal = array_sum(array_column($checks, 'amount'));
+
+        // If any check is entered, the checks must settle the voucher in
+        // full. Catching this here is cheaper than catching it at the bank.
+        if ($checkTotal > 0 && abs($checkTotal - $lineTotal) > 0.005) {
+            throw new RuntimeException(sprintf(
+                'Checks total %s but the voucher totals %s. Difference: %s.',
+                money($checkTotal), money($lineTotal), money(abs($checkTotal - $lineTotal))
+            ));
+        }
+
+        $repo->save([
+            'voucher_date'  => $_POST['voucher_date'] ?: date('Y-m-d'),
+            'payee'         => trim((string) $_POST['payee']),
+            'address'       => trim((string) ($_POST['address'] ?? '')),
+            'project'       => trim((string) ($_POST['project'] ?? '')),
+            'bank'          => trim((string) ($_POST['bank'] ?? '')),
+            'prepared_by'   => trim((string) ($_POST['prepared_by'] ?? '')),
+            'prepared_date' => $_POST['prepared_date'] ?? '',
+            'approved_by'   => trim((string) ($_POST['approved_by'] ?? '')),
+            'approved_date' => $_POST['approved_date'] ?? '',
+            'reviewed_by'   => trim((string) ($_POST['reviewed_by'] ?? '')),
+            'received_by'   => trim((string) ($_POST['received_by'] ?? '')),
+        ], $lines, $checks);
+
+        // POST/redirect/GET: refreshing after a save must not resubmit it.
+        $saved = Database::one('SELECT id FROM vouchers ORDER BY id DESC LIMIT 1');
+        header('Location: voucher_print.php?id=' . (int) $saved['id'] . '&saved=1');
+        exit;
+    } catch (Throwable $e) {
+        $error = $e->getMessage();
+    }
+}
+
+layout_head('New Voucher', 'voucher_new.php');
+?>
+
+<h1>New Check Voucher</h1>
+<p class="subtitle">
+    Next CV No.: <span class="badge next"><?= e($repo->previewNextNumber()) ?></span>
+    &mdash; assigned when you save, not now. Closing this page without saving uses nothing.
+</p>
+
+<?php if ($error !== null): ?>
+    <div class="alert error"><?= e($error) ?></div>
+<?php endif; ?>
+
+<form method="post" id="voucherForm">
+    <div class="card">
+        <div class="grid cols-3">
+            <div style="grid-column: span 2">
+                <label for="payee">Payee</label>
+                <input type="text" id="payee" name="payee" required
+                       value="<?= e($_POST['payee'] ?? '') ?>">
+            </div>
+            <div>
+                <label for="voucher_date">Date</label>
+                <input type="date" id="voucher_date" name="voucher_date"
+                       value="<?= e($_POST['voucher_date'] ?? date('Y-m-d')) ?>" required>
+            </div>
+        </div>
+        <div class="grid cols-3" style="margin-top:14px">
+            <div style="grid-column: span 2">
+                <label for="address">Address</label>
+                <input type="text" id="address" name="address" value="<?= e($_POST['address'] ?? '') ?>">
+            </div>
+            <div>
+                <label for="project">Project</label>
+                <input type="text" id="project" name="project" value="<?= e($_POST['project'] ?? '') ?>">
+            </div>
+        </div>
+        <div style="margin-top:14px">
+            <label for="bank">Bank</label>
+            <input type="text" id="bank" name="bank" value="<?= e($_POST['bank'] ?? '') ?>">
+        </div>
+    </div>
+
+    <div class="card">
+        <label style="margin-bottom:10px">For payment of the following</label>
+        <table class="data" id="linesTable">
+            <thead>
+                <tr>
+                    <th style="width:48%">Description</th>
+                    <th style="width:32%">Account</th>
+                    <th class="num" style="width:20%">Amount</th>
+                </tr>
+            </thead>
+            <tbody>
+                <?php for ($i = 0; $i < 4; $i++): ?>
+                <tr>
+                    <td><input type="text" name="line_particulars[]"></td>
+                    <td>
+                        <select name="line_account[]">
+                            <option value="">-- select --</option>
+                            <?php foreach ($accounts as $a): ?>
+                                <option value="<?= (int) $a['id'] ?>">
+                                    <?= e($a['code']) ?> &mdash; <?= e($a['title']) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </td>
+                    <td><input type="number" step="0.01" min="0" class="num lineAmt" name="line_amount[]"></td>
+                </tr>
+                <?php endfor; ?>
+            </tbody>
+            <tfoot>
+                <tr>
+                    <th colspan="2" style="text-align:right">Total</th>
+                    <th class="num" id="lineTotal">0.00</th>
+                </tr>
+            </tfoot>
+        </table>
+        <button type="button" class="btn secondary small" id="addLine" style="margin-top:12px">
+            + Add line
+        </button>
+    </div>
+
+    <div class="card">
+        <label style="margin-bottom:10px">Check(s) issued</label>
+        <table class="data" id="checksTable">
+            <thead>
+                <tr>
+                    <th style="width:34%">Check date</th>
+                    <th style="width:34%">Check number</th>
+                    <th class="num" style="width:32%">Amount</th>
+                </tr>
+            </thead>
+            <tbody>
+                <?php for ($i = 0; $i < 2; $i++): ?>
+                <tr>
+                    <td><input type="date" name="check_date[]"></td>
+                    <td><input type="text" name="check_no[]"></td>
+                    <td><input type="number" step="0.01" min="0" class="num checkAmt" name="check_amount[]"></td>
+                </tr>
+                <?php endfor; ?>
+            </tbody>
+            <tfoot>
+                <tr>
+                    <th colspan="2" style="text-align:right">Total</th>
+                    <th class="num" id="checkTotal">0.00</th>
+                </tr>
+            </tfoot>
+        </table>
+        <button type="button" class="btn secondary small" id="addCheck" style="margin-top:12px">
+            + Add check
+        </button>
+        <div class="balance-note" id="balanceNote"></div>
+    </div>
+
+    <div class="card">
+        <div class="grid cols-2">
+            <div>
+                <label for="prepared_by">Prepared by</label>
+                <input type="text" id="prepared_by" name="prepared_by" value="<?= e($_POST['prepared_by'] ?? '') ?>">
+            </div>
+            <div>
+                <label for="approved_by">Approved by</label>
+                <input type="text" id="approved_by" name="approved_by" value="<?= e($_POST['approved_by'] ?? '') ?>">
+            </div>
+        </div>
+        <div class="grid cols-2" style="margin-top:14px">
+            <div>
+                <label for="prepared_date">Date prepared</label>
+                <input type="date" id="prepared_date" name="prepared_date" value="<?= e($_POST['prepared_date'] ?? date('Y-m-d')) ?>">
+            </div>
+            <div>
+                <label for="approved_date">Date approved</label>
+                <input type="date" id="approved_date" name="approved_date" value="<?= e($_POST['approved_date'] ?? '') ?>">
+            </div>
+        </div>
+        <div class="grid cols-2" style="margin-top:14px">
+            <div>
+                <label for="reviewed_by">Reviewed by</label>
+                <input type="text" id="reviewed_by" name="reviewed_by" value="<?= e($_POST['reviewed_by'] ?? '') ?>">
+            </div>
+            <div>
+                <label for="received_by">Payment received by</label>
+                <input type="text" id="received_by" name="received_by" value="<?= e($_POST['received_by'] ?? '') ?>">
+            </div>
+        </div>
+        <div style="margin-top:18px; display:flex; gap:10px">
+            <button type="submit" class="btn" id="saveBtn">Save &amp; print</button>
+            <a class="btn secondary" href="index.php">Cancel</a>
+        </div>
+    </div>
+</form>
+
+<script src="assets/js/voucher-form.js"></script>
+
+<?php layout_foot(); ?>
