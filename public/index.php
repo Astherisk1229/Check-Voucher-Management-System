@@ -53,7 +53,6 @@ layout_head('Dashboard', 'index.php');
 
 <div style="margin-bottom:20px">
     <a class="btn" href="voucher_new.php">New check voucher</a>
-    <a class="btn secondary" href="voucher_print.php?demo=1">Preview print layout</a>
 </div>
 
 <div class="card" style="padding:0; overflow:hidden">

@@ -381,3 +381,23 @@
 
     .print-hint { margin-left: auto; font-size: 12px; color: #555; }
 }
+
+/* ------------------------------------------------------------------
+   Demo watermark. Absolutely positioned, so it adds no height and the
+   137mm per-copy budget is untouched. Only ?demo=1 sets is_demo.
+   ------------------------------------------------------------------ */
+.voucher-copy { position: relative; }
+
+.demo-mark {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%) rotate(-24deg);
+    font-size: 11mm;
+    font-weight: 700;
+    letter-spacing: 1mm;
+    color: rgba(180, 35, 24, .20);
+    white-space: nowrap;
+    pointer-events: none;
+    z-index: 5;
+}

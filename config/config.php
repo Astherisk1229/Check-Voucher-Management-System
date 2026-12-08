@@ -32,6 +32,18 @@ return [
         'name_color' => '#1E7B34',   // "DK TRADING" logotype
     ],
 
+    // ---- Printed form capacity ------------------------------
+    //      The A4 two-copy layout gives each copy a fixed 137mm box.
+    //      More rows than these will not fit and the second copy
+    //      spills onto page 2. The entry form renders this many rows
+    //      by default and warns past them; the print view pads up to
+    //      them. Both read these values, so they cannot drift apart.
+    //      Re-check the budget in print.css before raising either.
+    'print' => [
+        'max_lines'  => 7,
+        'max_checks' => 5,
+    ],
+
     // ---- Application ----------------------------------------
     'app' => [
         'name'        => 'Check Voucher Management System',

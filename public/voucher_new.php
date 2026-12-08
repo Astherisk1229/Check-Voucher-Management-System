@@ -9,8 +9,29 @@ use DkCvms\VoucherRepository;
 
 $repo     = new VoucherRepository();
 $accounts = Database::all(
-    'SELECT id, code, title FROM accounts WHERE is_active = 1 ORDER BY code'
+    'SELECT id, code, title FROM accounts WHERE is_active = 1 ORDER BY title'
 );
+
+// The printed form's capacity. Both this form and voucher_print.php read
+// these, so the box depth on screen always matches the box on paper.
+$maxLines  = (int) config('print.max_lines', 7);
+$maxChecks = (int) config('print.max_checks', 5);
+
+/**
+ * Amounts arrive as free text so a value pasted from the old Excel file
+ * ("32,500.00", or with a non-breaking space) is accepted rather than
+ * silently becoming 0.00. Returns null for a blank cell.
+ */
+$parseAmount = static function (string $raw, string $where) use (&$parseAmount): ?float {
+    $clean = str_replace([',', ' ', "\xC2\xA0", "\u{20B1}"], '', trim($raw));
+    if ($clean === '') {
+        return null;
+    }
+    if (!is_numeric($clean)) {
+        throw new RuntimeException(sprintf('%s: "%s" is not a valid amount.', $where, $raw));
+    }
+    return (float) $clean;
+};
 
 $error = null;
 
@@ -19,15 +40,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $lines = [];
         foreach ($_POST['line_particulars'] ?? [] as $i => $particulars) {
             $particulars = trim((string) $particulars);
-            $amount      = (float) ($_POST['line_amount'][$i] ?? 0);
+            $rawAmount   = (string) ($_POST['line_amount'][$i] ?? '');
+            $amount      = $parseAmount($rawAmount, sprintf('Line %d', $i + 1));
             $accountId   = $_POST['line_account'][$i] ?? '';
 
-            if ($particulars === '' && $amount === 0.0 && $accountId === '') {
+            if ($particulars === '' && $amount === null && $accountId === '') {
                 continue;   // row left blank
             }
             if ($particulars === '') {
-                throw new RuntimeException('A payment line has an amount but no description.');
+                throw new RuntimeException(sprintf(
+                    'Line %d has an amount or an account but no description.', $i + 1
+                ));
             }
+            $amount ??= 0.0;
             $lines[] = [
                 'particulars' => $particulars,
                 'account_id'  => $accountId,
@@ -44,7 +69,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $checks[] = [
                 'check_no'   => trim((string) $cno),
                 'check_date' => $_POST['check_date'][$i] ?? '',
-                'amount'     => (float) ($_POST['check_amount'][$i] ?? 0),
+                'amount'     => $parseAmount(
+                    (string) ($_POST['check_amount'][$i] ?? ''),
+                    sprintf('Check %d', $i + 1)
+                ) ?? 0.0,
             ];
         }
 
@@ -141,20 +169,32 @@ layout_head('New Voucher', 'voucher_new.php');
                 </tr>
             </thead>
             <tbody>
-                <?php for ($i = 0; $i < 4; $i++): ?>
+                <?php
+                // Render whatever was posted, so a rejected save never
+                // discards typed rows. Falls back to the printed capacity.
+                $postParts = $_POST['line_particulars'] ?? [];
+                $postAccts = $_POST['line_account']     ?? [];
+                $postAmts  = $_POST['line_amount']      ?? [];
+                $lineRows  = max($maxLines, count($postParts));
+                for ($i = 0; $i < $lineRows; $i++):
+                    $selAcct = (string) ($postAccts[$i] ?? '');
+                ?>
                 <tr>
-                    <td><input type="text" name="line_particulars[]"></td>
+                    <td><input type="text" name="line_particulars[]"
+                               value="<?= e($postParts[$i] ?? '') ?>"></td>
                     <td>
                         <select name="line_account[]">
                             <option value="">-- select --</option>
                             <?php foreach ($accounts as $a): ?>
-                                <option value="<?= (int) $a['id'] ?>">
-                                    <?= e($a['code']) ?> &mdash; <?= e($a['title']) ?>
+                                <option value="<?= (int) $a['id'] ?>"
+                                    <?= $selAcct === (string) $a['id'] ? 'selected' : '' ?>>
+                                    <?= e($a['title']) ?> &mdash; <?= e($a['code']) ?>
                                 </option>
                             <?php endforeach; ?>
                         </select>
                     </td>
-                    <td><input type="number" step="0.01" min="0" class="num lineAmt" name="line_amount[]"></td>
+                    <td><input type="text" inputmode="decimal" class="num lineAmt"
+                               name="line_amount[]" value="<?= e($postAmts[$i] ?? '') ?>"></td>
                 </tr>
                 <?php endfor; ?>
             </tbody>
@@ -168,6 +208,7 @@ layout_head('New Voucher', 'voucher_new.php');
         <button type="button" class="btn secondary small" id="addLine" style="margin-top:12px">
             + Add line
         </button>
+        <span class="cap-note" id="lineCap"></span>
     </div>
 
     <div class="card">
@@ -181,11 +222,20 @@ layout_head('New Voucher', 'voucher_new.php');
                 </tr>
             </thead>
             <tbody>
-                <?php for ($i = 0; $i < 2; $i++): ?>
+                <?php
+                $postCDates = $_POST['check_date']   ?? [];
+                $postCNos   = $_POST['check_no']     ?? [];
+                $postCAmts  = $_POST['check_amount'] ?? [];
+                $checkRows  = max($maxChecks, count($postCNos));
+                for ($i = 0; $i < $checkRows; $i++):
+                ?>
                 <tr>
-                    <td><input type="date" name="check_date[]"></td>
-                    <td><input type="text" name="check_no[]"></td>
-                    <td><input type="number" step="0.01" min="0" class="num checkAmt" name="check_amount[]"></td>
+                    <td><input type="date" name="check_date[]"
+                               value="<?= e($postCDates[$i] ?? '') ?>"></td>
+                    <td><input type="text" name="check_no[]"
+                               value="<?= e($postCNos[$i] ?? '') ?>"></td>
+                    <td><input type="text" inputmode="decimal" class="num checkAmt"
+                               name="check_amount[]" value="<?= e($postCAmts[$i] ?? '') ?>"></td>
                 </tr>
                 <?php endfor; ?>
             </tbody>
@@ -199,6 +249,7 @@ layout_head('New Voucher', 'voucher_new.php');
         <button type="button" class="btn secondary small" id="addCheck" style="margin-top:12px">
             + Add check
         </button>
+        <span class="cap-note" id="checkCap"></span>
         <div class="balance-note" id="balanceNote"></div>
     </div>
 
@@ -240,6 +291,12 @@ layout_head('New Voucher', 'voucher_new.php');
     </div>
 </form>
 
+<script>
+window.CVMS_CAP = {
+    lines:  <?= (int) $maxLines ?>,
+    checks: <?= (int) $maxChecks ?>
+};
+</script>
 <script src="assets/js/voucher-form.js"></script>
 
 <?php layout_foot(); ?>

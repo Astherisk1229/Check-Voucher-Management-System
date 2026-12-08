@@ -1,5 +1,6 @@
 /* Voucher entry helpers: running totals for lines and checks, a
-   settlement check between the two, add-row, and double-submit guard. */
+   settlement check between the two, add-row with a print-capacity
+   warning, Enter-to-advance, and a double-submit guard. */
 (function () {
     'use strict';
 
@@ -8,8 +9,14 @@
     var lineTotEl  = document.getElementById('lineTotal');
     var chkTotEl   = document.getElementById('checkTotal');
     var noteEl     = document.getElementById('balanceNote');
+    var lineCapEl  = document.getElementById('lineCap');
+    var chkCapEl   = document.getElementById('checkCap');
     var form       = document.getElementById('voucherForm');
     var saveBtn    = document.getElementById('saveBtn');
+
+    /* Capacity of the printed A4 box, handed over by the page so that
+       this number is never maintained in two places. */
+    var CAP = window.CVMS_CAP || { lines: 7, checks: 5 };
 
     function fmt(n) {
         return n.toLocaleString('en-PH', {
@@ -18,13 +25,25 @@
         });
     }
 
+    /* Amounts are free text so a value pasted from the old Excel file
+       ("32,500.00", or carrying a non-breaking space) still parses.
+       The server strips the same characters. */
+    function parseAmt(v) {
+        var n = parseFloat(String(v).replace(/[,\s ₱]/g, ''));
+        return isNaN(n) ? null : n;
+    }
+
     function sum(root, cls) {
         var t = 0;
         root.querySelectorAll('.' + cls).forEach(function (i) {
-            var v = parseFloat(i.value);
-            if (!isNaN(v)) { t += v; }
+            var v = parseAmt(i.value);
+            if (v !== null) { t += v; }
         });
         return t;
+    }
+
+    function settles(lineTotal, checkTotal) {
+        return checkTotal === 0 || Math.abs(checkTotal - lineTotal) < 0.005;
     }
 
     function recalc() {
@@ -40,15 +59,28 @@
             return;
         }
 
-        var diff = Math.abs(ct - lt);
-        if (diff < 0.005) {
+        if (settles(lt, ct)) {
             noteEl.textContent = 'Checks settle the voucher in full.';
             noteEl.className = 'balance-note on';
         } else {
             noteEl.textContent = 'Checks total ' + fmt(ct) + ' against a voucher total of '
-                + fmt(lt) + ' — a difference of ' + fmt(diff)
+                + fmt(lt) + ' — a difference of ' + fmt(Math.abs(ct - lt))
                 + '. This must match before the voucher can be saved.';
             noteEl.className = 'balance-note off';
+        }
+    }
+
+    /* Rows past the printed capacity are allowed but flagged: the voucher
+       still saves, it just cannot fit the company's paper form. */
+    function showCap(body, cap, capEl, label) {
+        var n = body.rows.length;
+        if (n > cap) {
+            capEl.textContent = n + ' ' + label + ' — only ' + cap
+                + ' fit the printed form. Split the rest onto a continuation voucher.';
+            capEl.className = 'cap-note warn';
+        } else {
+            capEl.textContent = n + ' of ' + cap + ' ' + label;
+            capEl.className = 'cap-note';
         }
     }
 
@@ -57,28 +89,85 @@
         row.querySelectorAll('input').forEach(function (i) { i.value = ''; });
         row.querySelectorAll('select').forEach(function (s) { s.selectedIndex = 0; });
         body.appendChild(row);
+        return row;
     }
+
+    function addRow(body, cap, capEl, label) {
+        var row = cloneRow(body);
+        showCap(body, cap, capEl, label);
+        var first = row.querySelector('input, select');
+        if (first) { first.focus(); }
+        return row;
+    }
+
+    function addLineRow()  { return addRow(linesBody,  CAP.lines,  lineCapEl, 'lines'); }
+    function addCheckRow() { return addRow(checksBody, CAP.checks, chkCapEl,  'checks'); }
+
+    /* Enter means "next field", as it does in a spreadsheet - not
+       "issue a voucher number", which is irreversible. Ctrl+Enter and the
+       button are the deliberate ways to save. */
+    function advance(el) {
+        var fields = Array.prototype.filter.call(form.elements, function (x) {
+            return !x.disabled && x.type !== 'hidden' && x.tagName !== 'BUTTON';
+        });
+        var i = fields.indexOf(el);
+        if (i === -1) { return; }
+        if (i === fields.length - 1) { addLineRow(); return; }
+        var next = fields[i + 1];
+        next.focus();
+        if (next.select) { next.select(); }
+    }
+
+    form.addEventListener('keydown', function (ev) {
+        if (ev.key !== 'Enter') { return; }
+        var t = ev.target;
+        if (t.tagName === 'BUTTON' || t.tagName === 'A' || t.tagName === 'TEXTAREA') { return; }
+        ev.preventDefault();
+        if (ev.ctrlKey || ev.metaKey) {
+            if (form.requestSubmit) { form.requestSubmit(saveBtn); } else { saveBtn.click(); }
+            return;
+        }
+        advance(t);
+    });
 
     linesBody.addEventListener('input', recalc);
     checksBody.addEventListener('input', recalc);
 
-    document.getElementById('addLine').addEventListener('click', function () {
-        cloneRow(linesBody);
-    });
-    document.getElementById('addCheck').addEventListener('click', function () {
-        cloneRow(checksBody);
-    });
+    /* Normalise an amount when the field is left, so she can see it was
+       understood rather than wondering why the total looks wrong. */
+    form.addEventListener('blur', function (ev) {
+        var t = ev.target;
+        if (!t.classList || !t.classList.contains('num')) { return; }
+        var n = parseAmt(t.value);
+        if (n !== null) { t.value = fmt(n); recalc(); }
+    }, true);
 
-    /* The BEGIN IMMEDIATE lock already prevents duplicate numbers; this
-       just stops the clerk seeing a confusing wait on a double-click. */
-    form.addEventListener('submit', function () {
+    document.getElementById('addLine').addEventListener('click', addLineRow);
+    document.getElementById('addCheck').addEventListener('click', addCheckRow);
+
+    form.addEventListener('submit', function (ev) {
+        /* Catch the mismatch here rather than at the server: a rejected
+           POST reloads the page, and a reload is the slowest way to learn
+           about a typo. */
+        if (!settles(sum(linesBody, 'lineAmt'), sum(checksBody, 'checkAmt'))) {
+            ev.preventDefault();
+            noteEl.setAttribute('tabindex', '-1');
+            noteEl.focus();
+            return;
+        }
         saveBtn.disabled = true;
         saveBtn.textContent = 'Saving...';
-        window.setTimeout(function () {
-            saveBtn.disabled = false;
-            saveBtn.textContent = 'Save & print';
-        }, 8000);
     });
 
+    /* Restore the button when the browser serves this page from its
+       back/forward cache. Replaces a fixed 8s timer that could re-enable
+       the button while the first save was still in flight. */
+    window.addEventListener('pageshow', function () {
+        saveBtn.disabled = false;
+        saveBtn.textContent = 'Save & print';
+    });
+
+    showCap(linesBody,  CAP.lines,  lineCapEl, 'lines');
+    showCap(checksBody, CAP.checks, chkCapEl,  'checks');
     recalc();
 })();

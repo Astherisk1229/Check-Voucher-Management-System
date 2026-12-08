@@ -15,7 +15,8 @@ $repo = new VoucherRepository();
  */
 if (isset($_GET['demo'])) {
     $voucher = [
-        'voucher_no'    => '0124',
+        'voucher_no'    => 'SAMPLE',
+        'is_demo'       => true,
         'voucher_date'  => date('Y-m-d'),
         'payee'         => 'Southern Mindanao Hardware Supply',
         'address'       => "Nat'l Highway, Isulan, Sultan Kudarat",
@@ -56,8 +57,10 @@ if (isset($_GET['demo'])) {
 /** Render one copy of the voucher. */
 function render_copy(array $v): void
 {
-    $minLineRows  = 7;   // ADJUST - blank rows keep the box a constant depth
-    $minCheckRows = 5;
+    // Blank rows keep the box a constant depth. Shared with the entry
+    // form via config so the two can never disagree.
+    $minLineRows  = (int) config('print.max_lines', 7);
+    $minCheckRows = (int) config('print.max_checks', 5);
 
     $lines  = $v['lines']  ?? [];
     $checks = $v['checks'] ?? [];
@@ -73,6 +76,9 @@ function render_copy(array $v): void
     $nameCol  = (string) config('form.name_color', '#1E7B34');
     ?>
     <div class="voucher-copy">
+<?php if (!empty($v['is_demo'])): ?>
+        <div class="demo-mark">SAMPLE &mdash; NOT A VALID VOUCHER</div>
+<?php endif; ?>
 
         <div class="v-letterhead">
             <?php if ($hasLogo): ?>
