@@ -30,7 +30,8 @@
        The server strips the same characters. */
     function parseAmt(v) {
         var n = parseFloat(String(v).replace(/[,\s ₱]/g, ''));
-        return isNaN(n) ? null : n;
+        if (isNaN(n) || n < 0) { return null; }   /* the server rejects negatives too */
+        return n;
     }
 
     function sum(root, cls) {
@@ -42,8 +43,22 @@
         return t;
     }
 
+    /* Must agree with the server exactly, boundary included: the server
+       throws only when the difference is strictly greater than 0.005. */
     function settles(lineTotal, checkTotal) {
-        return checkTotal === 0 || Math.abs(checkTotal - lineTotal) < 0.005;
+        return checkTotal === 0 || Math.abs(checkTotal - lineTotal) <= 0.005;
+    }
+
+    /* parseAmt drops a negative, which would leave the running total
+       quietly disagreeing with what is in the field. Catch it before
+       the round-trip and point at the field. */
+    function firstNegative() {
+        var fields = form.querySelectorAll('.lineAmt, .checkAmt');
+        for (var i = 0; i < fields.length; i++) {
+            var raw = fields[i].value.replace(/[^0-9.eE+-]/g, '');
+            if (raw !== '' && parseFloat(raw) < 0) { return fields[i]; }
+        }
+        return null;
     }
 
     function recalc() {
@@ -178,6 +193,14 @@
     document.getElementById('addCheck').addEventListener('click', addCheckRow);
 
     form.addEventListener('submit', function (ev) {
+        var neg = firstNegative();
+        if (neg) {
+            ev.preventDefault();
+            noteEl.textContent = 'An amount cannot be negative. Correct that field and save again.';
+            noteEl.className = 'balance-note off';
+            neg.focus();
+            return;
+        }
         /* Catch the mismatch here rather than at the server: a rejected
            POST reloads the page, and a reload is the slowest way to learn
            about a typo. */

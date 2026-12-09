@@ -47,6 +47,14 @@ $parseAmount = static function (string $raw, string $where) use (&$parseAmount):
     if (!is_numeric($clean)) {
         throw new RuntimeException(sprintf('%s: "%s" is not a valid amount.', $where, $raw));
     }
+    // The inputs were type=number min=0 before they had to accept
+    // separators, so the browser used to reject this. Nothing else
+    // does: a negative check total would make the settlement rule
+    // below ($checkTotal > 0) skip entirely, saving a voucher whose
+    // checks do not match it.
+    if ((float) $clean < 0) {
+        throw new RuntimeException(sprintf('%s: an amount cannot be negative.', $where));
+    }
     return (float) $clean;
 };
 
