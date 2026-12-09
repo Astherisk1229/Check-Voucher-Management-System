@@ -55,10 +55,10 @@ $page    = min($page, $pages);
 
 $vouchers = $repo->search($filters, $perPage, $sortable[$sort], $dir, ($page - 1) * $perPage);
 
-$shownTotal = array_sum(array_map(
-    static fn (array $v): float => (float) $v['total_amount'],
-    $vouchers
-));
+// Describes the whole filtered set, not this page, and excludes voided
+// vouchers - otherwise the list and the dashboard report different money
+// for the same query.
+$filteredTotal = $repo->sumAmount($filters);
 
 /** Column heading link, flipping direction when already sorted on it. */
 $sortLink = static function (string $key, string $label) use ($sort, $dir, $filters): string {
@@ -153,12 +153,12 @@ layout_head('Vouchers', 'voucher_list.php');
         <tfoot>
             <tr>
                 <th colspan="4" style="text-align:right">
-                    <?= count($vouchers) ?> voucher<?= count($vouchers) === 1 ? '' : 's' ?>
-                    <?php if (count($vouchers) >= 100): ?>
-                        <span class="badge">first 100 only</span>
-                    <?php endif; ?>
+                    <?= $total ?> voucher<?= $total === 1 ? '' : 's' ?> matched<?php
+                        if ($pages > 1): ?> &mdash; showing <?= count($vouchers) ?>
+                        on page <?= $page ?> of <?= $pages ?><?php endif; ?>
                 </th>
-                <th class="num"><?= money($shownTotal) ?></th>
+                <th class="num"><?= money($filteredTotal) ?>
+                    <span class="badge">excl. void</span></th>
                 <th></th>
             </tr>
         </tfoot>

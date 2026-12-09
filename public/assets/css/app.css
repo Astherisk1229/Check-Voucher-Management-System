@@ -235,7 +235,7 @@ table.data tr:hover td { background: #fafbfc; }
 
 /* Voided rows stay visible and readable, struck through, not hidden. */
 tr.voided td { color: var(--muted); text-decoration: line-through; }
-tr.voided td:last-child { text-decoration: none; }
+tr.voided td:last-child, tr.voided .badge { text-decoration: none; }
 .badge.void { background: #fdf0ef; color: var(--danger); font-weight: 600; }
 
 .pager { display: flex; gap: 6px; margin: 0 0 20px; flex-wrap: wrap; }

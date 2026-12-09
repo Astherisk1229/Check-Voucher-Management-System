@@ -39,35 +39,67 @@ $maxChecks = (int) config('print.max_checks', 5);
  * ("32,500.00", or with a non-breaking space) is accepted rather than
  * silently becoming 0.00. Returns null for a blank cell.
  */
-$parseAmount = static function (string $raw, string $where) use (&$parseAmount): ?float {
-    $clean = str_replace([',', ' ', "\xC2\xA0", "\u{20B1}"], '', trim($raw));
-    if ($clean === '') {
+$parseAmount = static function (string $raw, string $where): ?float {
+    // Normalise the currency sign and the several Unicode spaces Excel
+    // pastes, but do NOT remove the separators yet.
+    $norm = str_replace(
+        ["\u{20B1}", "\u{00A0}", "\u{2007}", "\u{2009}", "\u{202F}"],
+        ['', ' ', ' ', ' ', ' '],
+        trim($raw)
+    );
+    if ($norm === '') {
         return null;
     }
-    if (!is_numeric($clean)) {
+
+    // Validate the GROUPING before stripping anything. Stripping first
+    // turns the European "32 500,00" into 3250000 - a silent hundredfold
+    // error on a signed cheque. Commas and spaces are accepted only as
+    // thousands separators in groups of three.
+    //
+    // Deliberately not is_numeric(), which takes '1e-3' and '  12';
+    // deliberately not a prefix match, since the client's parseFloat()
+    // would otherwise read '74OO' as 74. Both ends accept or reject the
+    // whole string, and neither accepts a sign.
+    $grouped = '/^(?:\d{1,3}(?:[, ]\d{3})+|\d+)(?:\.\d{1,2})?$/';
+    if (preg_match($grouped, $norm) !== 1) {
         throw new RuntimeException(sprintf('%s: "%s" is not a valid amount.', $where, $raw));
     }
-    // The inputs were type=number min=0 before they had to accept
-    // separators, so the browser used to reject this. Nothing else
-    // does: a negative check total would make the settlement rule
-    // below ($checkTotal > 0) skip entirely, saving a voucher whose
-    // checks do not match it.
-    if ((float) $clean < 0) {
-        throw new RuntimeException(sprintf('%s: an amount cannot be negative.', $where));
-    }
-    return (float) $clean;
+
+    return (float) str_replace([',', ' '], '', $norm);
 };
+
+/**
+ * The grids post parallel arrays. A hand-made or malformed POST can
+ * send a scalar where an array is expected, or an array where a string
+ * is expected; count() and e() are both fatal on those under
+ * strict_types. Normalise the shape once, here, and read only these.
+ */
+$postList = static function (mixed $v): array {
+    if (!is_array($v)) {
+        return [];
+    }
+    return array_map(
+        static fn (mixed $x): string => is_scalar($x) || $x === null ? (string) $x : '',
+        $v
+    );
+};
+
+$postParts  = $postList($_POST['line_particulars'] ?? null);
+$postAccts  = $postList($_POST['line_account']     ?? null);
+$postAmts   = $postList($_POST['line_amount']      ?? null);
+$postCDates = $postList($_POST['check_date']       ?? null);
+$postCNos   = $postList($_POST['check_no']         ?? null);
+$postCAmts  = $postList($_POST['check_amount']     ?? null);
 
 $error = null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
         $lines = [];
-        foreach ($_POST['line_particulars'] ?? [] as $i => $particulars) {
-            $particulars = trim((string) $particulars);
-            $rawAmount   = (string) ($_POST['line_amount'][$i] ?? '');
-            $amount      = $parseAmount($rawAmount, sprintf('Line %d', $i + 1));
-            $accountId   = $_POST['line_account'][$i] ?? '';
+        foreach ($postParts as $i => $particulars) {
+            $particulars = trim($particulars);
+            $amount      = $parseAmount($postAmts[$i] ?? '', sprintf('Line %d', $i + 1));
+            $accountId   = $postAccts[$i] ?? '';
 
             if ($particulars === '' && $amount === null && $accountId === '') {
                 continue;   // row left blank
@@ -90,12 +122,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         $checks = [];
-        foreach ($_POST['check_no'] ?? [] as $i => $cno) {
+        foreach ($postCNos as $i => $cno) {
             $checks[] = [
-                'check_no'   => trim((string) $cno),
-                'check_date' => $_POST['check_date'][$i] ?? '',
+                'check_no'   => trim($cno),
+                'check_date' => $postCDates[$i] ?? '',
                 'amount'     => $parseAmount(
-                    (string) ($_POST['check_amount'][$i] ?? ''),
+                    $postCAmts[$i] ?? '',
                     sprintf('Check %d', $i + 1)
                 ) ?? 0.0,
             ];
@@ -108,18 +140,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $lineTotal  = array_sum(array_column($lines, 'amount'));
         $checkTotal = array_sum(array_column($checks, 'amount'));
 
-        // If any check is entered, the checks must settle the voucher in
-        // full. Catching this here is cheaper than catching it at the bank.
-        if ($checkTotal > 0 && abs($checkTotal - $lineTotal) > 0.005) {
+        if (count($lines) > $maxLines) {
+            throw new RuntimeException(sprintf(
+                '%d payment lines will not fit the printed form, which holds %d. '
+                . 'Put the rest on a continuation voucher.',
+                count($lines), $maxLines
+            ));
+        }
+
+        $usedChecks = array_filter(
+            $checks,
+            static fn (array $c): bool => $c['check_no'] !== ''
+                || trim((string) $c['check_date']) !== ''
+                || (float) $c['amount'] !== 0.0
+        );
+        if (count($usedChecks) > $maxChecks) {
+            throw new RuntimeException(sprintf(
+                '%d checks will not fit the printed form, which holds %d.',
+                count($usedChecks), $maxChecks
+            ));
+        }
+
+        // Settle on whether a check was ENTERED, not on whether the
+        // total is positive. Guarding with $checkTotal > 0 meant a
+        // check row with a number but no amount, or two checks netting
+        // to zero, skipped this rule entirely and saved unsettled.
+        if ($usedChecks !== [] && abs($checkTotal - $lineTotal) > 0.005) {
             throw new RuntimeException(sprintf(
                 'Checks total %s but the voucher totals %s. Difference: %s.',
                 money($checkTotal), money($lineTotal), money(abs($checkTotal - $lineTotal))
             ));
         }
 
-        $repo->save([
-            'voucher_date'  => $_POST['voucher_date'] ?: date('Y-m-d'),
-            'payee'         => trim((string) $_POST['payee']),
+        $voucherNo = $repo->save([
+            'voucher_date'  => ($_POST['voucher_date'] ?? '') ?: date('Y-m-d'),
+            'payee'         => trim((string) ($_POST['payee'] ?? '')),
             'address'       => trim((string) ($_POST['address'] ?? '')),
             'project'       => trim((string) ($_POST['project'] ?? '')),
             'bank'          => trim((string) ($_POST['bank'] ?? '')),
@@ -132,8 +187,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ], $lines, $checks);
 
         // POST/redirect/GET: refreshing after a save must not resubmit it.
-        $saved = Database::one('SELECT id FROM vouchers ORDER BY id DESC LIMIT 1');
-        header('Location: voucher_print.php?id=' . (int) $saved['id'] . '&saved=1');
+        // Look the row up by the number save() returned rather than by
+        // "newest row", which is only correct while exactly one writer
+        // exists - the case the numbering design explicitly does not
+        // assume.
+        $saved = Database::one(
+            'SELECT id FROM vouchers WHERE voucher_no = :no',
+            ['no' => $voucherNo]
+        );
+        header('Location: voucher_print.php?id=' . (int) ($saved['id'] ?? 0) . '&saved=1');
         exit;
     } catch (Throwable $e) {
         $error = $e->getMessage();
@@ -212,10 +274,7 @@ foreach ($suggest as $column => $values):
                 <?php
                 // Render whatever was posted, so a rejected save never
                 // discards typed rows. Falls back to the printed capacity.
-                $postParts = $_POST['line_particulars'] ?? [];
-                $postAccts = $_POST['line_account']     ?? [];
-                $postAmts  = $_POST['line_amount']      ?? [];
-                $lineRows  = max($maxLines, count($postParts));
+                $lineRows = max($maxLines, count($postParts));
                 for ($i = 0; $i < $lineRows; $i++):
                     $selAcct = (string) ($postAccts[$i] ?? '');
                 ?>
@@ -269,10 +328,7 @@ foreach ($suggest as $column => $values):
             </thead>
             <tbody>
                 <?php
-                $postCDates = $_POST['check_date']   ?? [];
-                $postCNos   = $_POST['check_no']     ?? [];
-                $postCAmts  = $_POST['check_amount'] ?? [];
-                $checkRows  = max($maxChecks, count($postCNos));
+                $checkRows = max($maxChecks, count($postCNos));
                 for ($i = 0; $i < $checkRows; $i++):
                 ?>
                 <tr>

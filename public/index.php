@@ -65,8 +65,11 @@ layout_head('Dashboard', 'index.php');
                    <th class="num">Amount</th><th></th></tr></thead>
         <tbody>
         <?php foreach ($recent as $v): ?>
-            <tr>
-                <td><strong><?= e($v['voucher_no']) ?></strong></td>
+            <?php $void = (int) ($v['is_void'] ?? 0) === 1; ?>
+            <tr<?= $void ? ' class="voided"' : '' ?>>
+                <td><strong><?= e($v['voucher_no']) ?></strong>
+                    <?php if ($void): ?><span class="badge void">Void</span><?php endif; ?>
+                </td>
                 <td><?= e(date('M j, Y', strtotime($v['voucher_date']))) ?></td>
                 <td><?= e($v['payee']) ?></td>
                 <td class="num"><?= money($v["total_amount"]) ?></td>

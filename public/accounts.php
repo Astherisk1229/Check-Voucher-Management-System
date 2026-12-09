@@ -16,8 +16,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $action = (string) ($_POST['action'] ?? '');
 
         if ($action === 'add') {
-            $code  = trim((string) $_POST['code']);
-            $title = trim((string) $_POST['title']);
+            $code  = trim((string) ($_POST['code'] ?? ''));
+            $title = trim((string) ($_POST['title'] ?? ''));
             if ($code === '' || $title === '') {
                 throw new RuntimeException('Both code and title are required.');
             }
@@ -31,12 +31,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             /* Safe to allow: voucher_lines carries account_title_snapshot,
                so a past voucher still reprints with the title it was
                signed under. Correcting a typo cannot rewrite history. */
-            $title = trim((string) $_POST['title']);
+            $title = trim((string) ($_POST['title'] ?? ''));
             if ($title === '') {
                 throw new RuntimeException('An account title cannot be empty.');
             }
-            $pdo->prepare('UPDATE accounts SET title = :t WHERE id = :id')
-                ->execute(['t' => $title, 'id' => (int) $_POST['id']]);
+            $stmt = $pdo->prepare('UPDATE accounts SET title = :t WHERE id = :id');
+            $stmt->execute(['t' => $title, 'id' => (int) ($_POST['id'] ?? 0)]);
+            if ($stmt->rowCount() === 0) {
+                throw new RuntimeException('That account no longer exists.');
+            }
             header('Location: accounts.php?msg=renamed');
             exit;
         }
@@ -44,8 +47,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($action === 'toggle') {
             /* Accounts are retired, never deleted. Past vouchers keep their
                snapshotted title, and the account leaves the dropdown. */
-            $pdo->prepare('UPDATE accounts SET is_active = 1 - is_active WHERE id = :id')
-                ->execute(['id' => (int) $_POST['id']]);
+            $stmt = $pdo->prepare('UPDATE accounts SET is_active = 1 - is_active WHERE id = :id');
+            $stmt->execute(['id' => (int) ($_POST['id'] ?? 0)]);
+            if ($stmt->rowCount() === 0) {
+                throw new RuntimeException('That account no longer exists.');
+            }
             header('Location: accounts.php?msg=status');
             exit;
         }

@@ -207,6 +207,22 @@ final class VoucherRepository
         }
     }
 
+    /**
+     * Money matching the filters, voided vouchers excluded. The list and
+     * the dashboard must not report different totals for the same set.
+     */
+    public function sumAmount(array $filters = []): float
+    {
+        [$where, $params] = self::buildWhere($filters);
+        $row = Database::one(
+            'SELECT COALESCE(SUM(total_amount), 0) AS s FROM vouchers
+              WHERE is_void = 0 AND ' . $where,
+            $params
+        );
+
+        return (float) ($row['s'] ?? 0);
+    }
+
     /** Total rows matching the filters, for the list's pager. */
     public function count(array $filters = []): int
     {
@@ -280,7 +296,7 @@ final class VoucherRepository
             $sql .= ' AND (payee LIKE :q1 OR voucher_no LIKE :q2 OR project LIKE :q3
                        OR id IN (SELECT voucher_id FROM voucher_checks WHERE check_no LIKE :q4))';
             $like = '%' . $filters['q'] . '%';
-            $params = ['q1' => $like, 'q2' => $like, 'q3' => $like, 'q4' => $like];
+            $params += ['q1' => $like, 'q2' => $like, 'q3' => $like, 'q4' => $like];
         }
         if (($filters['from'] ?? '') !== '') {
             $sql .= ' AND voucher_date >= :from';

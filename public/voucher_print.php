@@ -146,7 +146,10 @@ function render_copy(array $v): void
                 <tr>
                     <td><?= e($line['particulars']) ?></td>
                     <td><?= e($line['account_title_snapshot']) ?></td>
-                    <td class="num"><?= (float) $line['amount'] > 0 ? money($line['amount']) : '' ?></td>
+                    <!-- The row exists, so print its figure. Blank here used to
+                         mean "not positive", which is indistinguishable on paper
+                         from an unfilled form. Padding rows are a separate loop. -->
+                    <td class="num"><?= money($line['amount']) ?></td>
                 </tr>
                 <?php endforeach; ?>
                 <?php for ($i = 0; $i < $blankLines; $i++): ?>
@@ -156,7 +159,7 @@ function render_copy(array $v): void
             <tfoot>
                 <tr>
                     <td class="total-label" colspan="2">Total</td>
-                    <td class="num"><?= $total > 0 ? money($total) : '-' ?></td>
+                    <td class="num"><?= $lines === [] ? '-' : money($total) ?></td>
                 </tr>
             </tfoot>
         </table>
@@ -181,7 +184,7 @@ function render_copy(array $v): void
                             <tr>
                                 <td><?= $c['check_date'] ? e(date('m/d/Y', strtotime($c['check_date']))) : '' ?></td>
                                 <td><?= e($c['check_no']) ?></td>
-                                <td class="num"><?= (float) $c['amount'] > 0 ? money($c['amount']) : '' ?></td>
+                                <td class="num"><?= money($c['amount']) ?></td>
                             </tr>
                             <?php endforeach; ?>
                             <?php for ($i = 0; $i < $blankChecks; $i++): ?>
@@ -247,7 +250,7 @@ function render_copy(array $v): void
 </head>
 <body>
 
-<?php if (isset($_GET['saved'])): ?>
+<?php if (isset($_GET['saved']) && !isset($_GET['demo'])): ?>
 <div class="saved-bar no-print" role="status">
     Saved as CV <strong><?= e($voucher['voucher_no']) ?></strong>.
     <a href="voucher_new.php">Start another voucher</a>
@@ -262,7 +265,7 @@ function render_copy(array $v): void
     </span>
 </div>
 
-<?php if (isset($_GET['saved'])): ?>
+<?php if (isset($_GET['saved']) && !isset($_GET['demo'])): ?>
 <script>
 /* The button says "Save & print", so print. Deferred to load so the
    letterhead image is in place before the dialog opens. */

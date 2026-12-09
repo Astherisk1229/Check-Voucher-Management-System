@@ -74,7 +74,7 @@ function layout_head(string $title, string $active = ''): void
     </nav>
 </aside>
 
-<main id="main">
+<main id="main" tabindex="-1">
     <?php
 }
 
